@@ -1,8 +1,8 @@
 # LifeLedger AI checkpoint
 
-Updated 2026-11-27 on Windows 11. The MVP is partially implemented. The four approved specifications in `docs/` remain the design baseline. This checkpoint preserves the working ledger and local document path so the next session can resume browser integration.
+Updated 2026-11-28 on Windows 11. The MVP is partially implemented. The four approved specifications in `docs/` remain the design baseline. This checkpoint preserves the working ledger and local document path alongside the verified browser ledger workflows.
 
-## Completed and verified
+## Initial checkpoint (2026-11-27)
 
 | Workflow | What ran | Result |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Updated 2026-11-27 on Windows 11. The MVP is partially implemented. The four app
 
 The final run applied migrations to a newly created disposable PostgreSQL 17 database. The acceptance suite restarts Spring Boot in workflow A. Database-service restart, backup restoration, and real S3 deployment have separate pending checks.
 
-## Checkpoint verification
+## Initial checkpoint verification
 
 | Check | Environment / command | Outcome |
 | --- | --- | --- |
@@ -25,9 +25,17 @@ The final run applied migrations to a newly created disposable PostgreSQL 17 dat
 
 The integration harness shut down its API, worker, and storage emulator. The isolated PostgreSQL cluster under `tmp/pg-check` was stopped after verification. The checkpoint contains source, migrations, dependency declarations, tests, and instructions. Local credentials, test databases, browser profiles, logs, virtual environments, and compiled outputs are ignored.
 
+## Browser integration follow-up (2026-11-28)
+
+Rebuilt the Maven package using JDK 25.0.3 and the React bundle. All three document-enabled HTTP workflows passed in 49.355 seconds against a separate PostgreSQL 17 database. Both worker unit tests passed. The worker still reports the pypdf ARC4 deprecation and Maven reports an Unsafe deprecation on this JDK.
+
+Headless Chrome completed both ledger workflows at 1440x900, 768x1024 and 390x844 in one parameterized test (72.882 seconds). Retrying a payment after a deliberately lost success response left one partial payment. After final settlement, an API restart and browser reload recovered both payments and the paid status through session refresh. Each width verified sign-out, a second account's empty ledger, and INR 400 spent / 600 remaining / 40% used with a linked payment, a pending expense and a USD expense.
+
+The first browser run reproduced a blank screen at all three widths when switching from a populated Bills view to Obligations. `frontend/src/main.tsx` now clears old rows when switching sections and displays the remaining amount from budget performance. An intermediate test restarted the API before settlement completed because a substring assertion matched the partial balance. The passing test waits for exact zero outstanding and paid status before restart. `scripts/browser_acceptance.py` shares the API fixture from `scripts/acceptance.py` and uses the proxy target in `frontend/vite.config.js`. The README documents the command.
+
 ## Current task
 
-Work stopped at the first browser integration pass. The React shell connects registration, sign-in, bills, obligations, payments, expenses, income, budgets, categories, and payment methods to the real API. The obligations view shows expected, paid, and outstanding amounts, settlement status, and individual payments. The UI uses INR as its initial entry currency, formats amounts by each record's currency, and accepts explicit currency codes. The server defaults new accounts to Asia/Kolkata. The prioritized dashboard, other module screens, and browser-level acceptance suite are unfinished.
+Implement the prioritized dashboard. The React shell connects registration, sign-in, bills, obligations, payments, expenses, income, budgets, categories, and payment methods to the real API. The obligations view shows expected, paid, and outstanding amounts, settlement status, and individual payments. The UI uses INR as its initial entry currency, formats amounts by each record's currency, and accepts explicit currency codes. The server defaults new accounts to Asia/Kolkata. The prioritized dashboard, other module screens, and browser coverage beyond A and B are unfinished.
 
 ## Implemented beyond the acceptance paths
 
@@ -63,9 +71,6 @@ The repository had no commits when work began. The initial checkpoint includes t
 
 ## Exact next steps
 
-1. Read this file, `TODO.md`, and the four approved specs. Run `git status --short --branch` and `git log -1 --oneline` from the repository root. Use the current checkpoint as the baseline.
-2. Follow the README to provision a dedicated PostgreSQL database and generate signing credentials. Run the Maven package, frontend build, and the full document-enabled acceptance suite against a separate disposable database. Keep optional external services disabled for the ordinary core ledger check.
-3. Start Spring Boot and Vite as documented. Using only the browser, repeat workflow A and B on desktop and at an Android-width viewport. Include sign-out, reload, token refresh, payment retries, a second account and restart persistence. Add regression coverage for failures before expanding screens.
-4. Finish the prioritized dashboard and connect document upload, status, review, rejection and sourced chat to the tested endpoints. Add a real-browser workflow C test. Extend the dashboard and module views against the API contract.
-5. Continue the remaining modules and verification checklist in `TODO.md`. Ask the user before changing financial semantics, database relationships, payment or retention policies, authentication or privacy boundaries, provider costs, deletion policy, or architecture. Keep currencies separate and preserve the individual-account boundary.
-
+1. Implement the dashboard's overdue obligations and upcoming deadlines first. Inspect `Analytics.java` and API specification section 19, then connect the React overview to the owner-scoped endpoints. Verify overdue partial payments and upcoming due dates through the browser.
+2. Continue the dashboard in the order recorded in `TODO.md`. Keep amounts separate by currency and verify recognized spending independently from transfers.
+3. Connect document upload, status, extraction review, rejection and sourced chat, then add browser workflow C. Continue the remaining modules and decision gates in `TODO.md`.

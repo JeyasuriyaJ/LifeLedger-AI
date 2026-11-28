@@ -1,6 +1,6 @@
 # LifeLedger AI development checklist
 
-Last checkpoint 2026-11-27. See [project status](PROJECT_STATUS.md) for test evidence, known issues, and resume instructions. A checked item records a specific verified result.
+Last checkpoint 2026-11-28. See [project status](PROJECT_STATUS.md) for test evidence, known issues, and resume instructions. A checked item records a specific verified result.
 
 ## Verified baseline
 
@@ -11,9 +11,10 @@ Last checkpoint 2026-11-27. See [project status](PROJECT_STATUS.md) for test evi
 - [x] Run worker tests covering service authentication and disabled-provider behavior.
 - [x] Build the React client and render the account entry point in headless Chrome.
 
+- [x] Verify A and B through Chrome at desktop, tablet and Android widths, including payment replay, API restart, session refresh, payment history, sign-out, second-account isolation and category budget performance.
+
 ## Resume here
 
-- [ ] Verify A and B through the browser, including session refresh, restart, payment history, desktop, tablet, and Android widths.
 - [ ] Implement the dashboard in this order: overdue obligations, upcoming deadlines, outstanding balances, spending, income, budgets, recurring commitments, recent activity, then warranty/insurance/maintenance reminders.
 - [ ] Connect document upload, processing and review, conversation history, source navigation, and graceful disabled states to the browser. Exercise C including rejected and corrected extractions.
 - [ ] Complete and verify screens for subscriptions and price history, assets, warranties, maintenance, insurance, loans/installments, notification preferences, reminders, and account settings. Support timezone changes and currency settings within the approved contract.

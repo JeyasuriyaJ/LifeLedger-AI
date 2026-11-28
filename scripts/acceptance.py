@@ -36,7 +36,7 @@ def request(method, path, payload=None, token=None, key=None, expected=200):
         return json.loads(body) if body else {}
 
 
-class LedgerWorkflows(unittest.TestCase):
+class ApiFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not os.environ.get("TEST_DATABASE_URL"):
@@ -72,6 +72,8 @@ class LedgerWorkflows(unittest.TestCase):
             cls.process.terminate()
             cls.process.wait(timeout=30)
 
+
+class LedgerWorkflows(ApiFixture):
     def account(self):
         login = {"email": f"{uuid.uuid4()}@example.test", "password": secrets.token_urlsafe(20)}
         request("POST", "/auth/register", dict(login, displayName="Ledger test"), expected=201)
