@@ -6,6 +6,8 @@ LifeLedger AI is a personal finance and record-management application. It brings
 
 ## Start LifeLedger on Windows
 
+**Checkout requirement.** These steps apply to the local Docker-enabled project. The GitHub documentation update describes that version. A fresh clone currently requires the pending Compose configuration, container build files, and application updates before it can reproduce the demo.
+
 LifeLedger helps you track what you owe, what you have paid, and the document behind each entry. React serves the screens, Spring Boot manages accounts and ledger records, PostgreSQL stores the data, RustFS keeps original documents, and a Python worker extracts text and finds evidence for chat answers.
 
 1. Open Docker Desktop and wait for the Linux engine to start. Open PowerShell in the project folder that contains `compose.yaml`. On the development PC, run `cd D:\Projects\LifeLedger-AI`.
