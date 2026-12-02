@@ -4,6 +4,33 @@ LifeLedger AI is a personal finance and record-management application. It brings
 
 **Project status** · Partial implementation. The ledger API, private processing service, migrations, and initial React client are present. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for verified workflows and [TODO.md](TODO.md) for remaining MVP work.
 
+## Start LifeLedger on Windows
+
+LifeLedger helps you track what you owe, what you have paid, and the document behind each entry. React serves the screens, Spring Boot manages accounts and ledger records, PostgreSQL stores the data, RustFS keeps original documents, and a Python worker extracts text and finds evidence for chat answers.
+
+1. Open Docker Desktop and wait for the Linux engine to start. Open PowerShell in the project folder that contains `compose.yaml`. On the development PC, run `cd D:\Projects\LifeLedger-AI`.
+2. Keep your existing `.env`. On a fresh installation only, run the following once in that folder to create local credentials.
+
+   ```powershell
+   if (Test-Path .env) { throw 'Use the existing .env file.' }
+   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+   try {
+       $settings = foreach ($name in 'DATABASE_PASSWORD','S3_ACCESS_KEY','S3_SECRET_KEY','INTERNAL_TOKEN','JWT_SECRET') {
+           $bytes = New-Object byte[] 32
+           $rng.GetBytes($bytes)
+           "$name=$([Convert]::ToBase64String($bytes))"
+       }
+       $settings | Out-File .env -Encoding ascii -NoClobber
+   } finally { $rng.Dispose() }
+   ```
+
+3. Run `docker compose up --build -d` on first use or after source changes. On subsequent starts, run `docker compose up -d`. Compose starts the frontend, API, database, storage and worker together.
+4. Open [LifeLedger](http://localhost:5173), choose **Create account**, then sign in. To check startup, open the [API health endpoint](http://localhost:5173/api/v1/health) and look for `up`.
+5. Try **Documents → Upload document** with a receipt or utility bill. Confirm the extracted text, choose **Draft purchase** or **Draft bill**, review the values and save. Open **Assistant** to ask about the document and follow its citation.
+6. When finished, run `docker compose down`. The named volumes keep accounts, ledger records and original documents for the next start.
+
+If PowerShell reports a missing Docker engine pipe, start Docker Desktop and run `docker info` before retrying. If the page opens before the API is ready, run `docker compose ps -a` and `docker compose logs --tail 50 api`. The one-time storage initialization container normally exits with code 0.
+
 ## Problem statement
 
 Financial information is scattered across bank apps, merchant portals, insurer and lender accounts, email, paper records, and spreadsheets. This makes it hard to see what is due, confirm what has been paid, understand spending trends, or find a receipt or warranty when it is needed.
@@ -90,6 +117,18 @@ The separation lets the dashboard answer three different questions: how much was
 | [Database design](docs/DATABASE_DESIGN.md) | Entity relationships, ownership, database constraints, and Flyway migration policy |
 | [API specification](docs/API_SPECIFICATION.md) | Public API contracts, DTOs, validation, errors, and authorization rules |
 
+## Run the local stack with Docker Compose
+
+With Docker Compose available, provide local secrets in a gitignored `.env` file in the repository root. Use independent random values for `DATABASE_PASSWORD`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, and `INTERNAL_TOKEN`. The internal token must be at least 32 characters. Set `JWT_SECRET` to at least 32 random bytes encoded as Base64. Keep the values for subsequent starts so the named volumes and existing sessions remain usable.
+
+Run `docker compose up --build -d` and open [LifeLedger](http://localhost:5173). Register an account and sign in. Upload a text PDF, scanned PDF, JPEG, or PNG in Documents, confirm the extraction, then ask about it in Assistant. The bundled worker uses direct text extraction for digital PDFs and English Tesseract OCR for image pages and images. Set `OCR_PROVIDER=pdf-text` in the local `.env` to use only direct PDF text extraction. For purchase or utility bills, choose **Draft purchase** or **Draft bill** after confirming the extraction. Review the suggested values, fill any blanks, and save. The ledger record links back to the source document.
+
+Email delivery is optional. For a STARTTLS-capable SMTP server, configure `SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` (default 587), `SMTP_USER`, and `SMTP_PASSWORD` in the local `.env`. `SMTP_AUTH` defaults to `true`. Enable the Email channel and the desired reminder types in Preferences. Notifications can be marked as read or moved to the archive.
+
+The stack uses dedicated named volumes for PostgreSQL and private documents. Use `docker compose down` to stop it and keep the volumes. For API startup and migration logs, run `docker compose logs api`.
+
+To opt in to automatic in-app reminders, set `REMINDER_LEAD_DAYS` to a value from 0 to 30 in your local `.env` and run `docker compose up -d` again. For example, `REMINDER_LEAD_DAYS=2` schedules reminders at 9 a.m. in the account time zone two days before an eligible event. The default value of `-1` leaves automatic scheduling disabled. Manual reminders remain available.
+
 ## Run the current checkpoint on Windows
 
 Install a full JDK supporting Java release 21, Maven 3.9, PostgreSQL 17, and Node.js 22 or 24 with npm. Set `JAVA_HOME` to the JDK. Start PostgreSQL and create a dedicated local database and login that owns its schema. The example below uses database and login name `lifeledger`. Flyway applies migrations on API startup. Retain the database and reuse the signing key across restarts.
@@ -118,7 +157,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` to Spring Boot on loopback port 8080. Register an account, create a bill with a due date, then open Obligations. Use Refresh after the background scheduler runs. Record payments in the same currency as the obligation.
+Open `http://localhost:5173`. Vite proxies `/api` to Spring Boot on loopback port 8080. Register an account, create a bill with a due date, then open Obligations or Overview. The list checks for the new obligation while the background scheduler runs. Record payments in the same currency as the obligation.
 
 ### Optional local integrations
 
@@ -130,13 +169,28 @@ For the worker, install `ai-service/requirements.txt` in a Python virtual enviro
 - The assistant defaults to disabled. `AI_PROVIDER=local-evidence` enables local excerpt retrieval. The optional Ollama adapter requires an operator-supplied service and model, using `AI_PROVIDER=ollama`, `AI_MODEL`, and `OLLAMA_URL`. No model is downloaded by the app.
 - SMTP is optional. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD`, and `PUBLIC_ORIGIN` as appropriate for your own TLS-enabled mail server. Live delivery remains unverified.
 
+### Back up and restore the local ledger
+
+From the project directory, use Python with `boto3`, GnuPG on PATH, and the full fingerprint of your backup recipient's encryption key. Keep the matching private key available for recovery. For the standard Compose stack, set `S3_ENDPOINT` to `http://localhost:9000` and supply the existing `S3_ACCESS_KEY` and `S3_SECRET_KEY` in your shell environment. The `--compose-project` option uses PostgreSQL tools in the running database container. Set `PGUSER` if it differs from `lifeledger`.
+
+```powershell
+python scripts/ledger_backup.py --compose-project lifeledger-ai backup ledger-2026-12-01.gpg --recipient $env:BACKUP_KEY_FINGERPRINT
+python scripts/ledger_backup.py --compose-project lifeledger-ai restore ledger-2026-12-01.gpg --scratch $env:BACKUP_PRIVATE_SCRATCH
+```
+
+Use a new output filename for each backup. Set `BACKUP_PRIVATE_SCRATCH` to an existing, access-controlled directory on encrypted storage. Restore writes decrypted temporary data there. Use archives from a trusted source. Without the Compose option, the script runs local PostgreSQL tools using the standard `PGHOST`, `PGPORT`, `PGUSER`, and PostgreSQL password-file settings. `--database` and `--bucket` select the backup source.
+
+The backup captures one database snapshot and checks every completed original against its recorded SHA-256 digest. In-flight upload sessions may need a fresh upload. Recovery creates a uniquely named database and private bucket, verifies restored object bytes, and prints both names. The running application keeps using its original database and bucket. If the restore fails after provisioning, the printed destinations identify the partial recovery for inspection. Keep application secrets separately for recovery. Scheduling, off-machine backup storage, and a production cutover are separate operational steps.
+
 ### Build and test
 
 - In `frontend/`, run `npm.cmd ci` then `npm.cmd run build` for TypeScript and the production bundle.
-- In `backend/`, run `mvn package`. The HTTP integration suite is a separate command.
+- From the root, run `node --test frontend/test-money.mjs frontend/test-auth.mjs` with Node 24 for exact monetary formatting and logout regressions.
+- In `backend/`, run `mvn clean package` to run the Java unit tests and build the JAR. The HTTP integration suite is a separate command.
 - From the root, set `TEST_DATABASE_URL` to a **disposable** PostgreSQL database owned by `DATABASE_USER`. Set `DATABASE_PASSWORD` and `JWT_SECRET` as above. Run `python scripts/acceptance.py`. It starts and restarts a dedicated API on port 18184, creates test accounts, and leaves their records in that test database.
 - For all three HTTP workflows, install the worker requirements. In a separate test venv install `moto[server,s3]==5.1.17`. Set `MOTO_PYTHON` to that venv's Python executable and `TEST_WITH_DOCUMENTS=1` before running the suite. The fixture starts private local services on ports 18185 and 18186. Optional `TEST_SERVER_LOG` takes a path for local debugging.
 - For browser workflows A and B, build the frontend and backend first and install Chrome. In a test Python environment install `playwright==1.56.0`. With the same disposable database and signing settings, run `python scripts/browser_acceptance.py` from the root. Leave `TEST_WITH_DOCUMENTS` unset. The suite runs Vite preview on loopback port 18187 and restarts its own API on port 18184. Run it separately from the HTTP suite.
+- To exercise password reset and reminder email locally, use the same disposable PostgreSQL and Java settings as the HTTP suite. In a Python virtual environment install `aiosmtpd==1.4.6`, set `TEST_WITH_MAIL=1`, leave `TEST_WITH_DOCUMENTS` unset, and run `python scripts/mail_acceptance.py`. The catcher binds to loopback port 18189 and accepts only test traffic. The isolated test process disables STARTTLS for this catcher. The regular API still requires STARTTLS for configured SMTP.
 - In the worker environment, install `httpx==0.28.1` for the test client, then run `python -m unittest -v test_service` from `ai-service/`.
 
 Deployment packaging, staging verification, and the complete browser experience remain pending. See [the checkpoint](PROJECT_STATUS.md) before resuming development or planning deployment.

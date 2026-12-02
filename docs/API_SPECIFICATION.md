@@ -152,14 +152,14 @@ Payment method DTO: `{id,name,active,createdAt,updatedAt}`. Create fields: `name
 | Method/path | Request/query | Success | Rules |
 |---|---|---|---|
 | `GET /api/v1/bills` | `active`, `dueFrom`, `dueTo`, pagination | `200` page | Caller-owned only. |
-| `POST /api/v1/bills` | Provider, nullable account label, amount string, currency, due date, recurrence | `201` bill | One-time or recurring; recurrence must be internally consistent and use user timezone for local schedule. |
+| `POST /api/v1/bills` | Provider, nullable account label, amount string, currency, due date, recurrence, `documentIds?` | `201` bill | One-time or recurring; recurrence must be internally consistent and use user timezone for local schedule. |
 | `GET /api/v1/bills/{billId}` | UUID | `200` bill | Caller-owned only. |
-| `PATCH /api/v1/bills/{billId}` | `provider?`, `accountLabel?:string|null`, `amount?`, `currency?`, `nextDueDate?:date|null`, `recurrence?`, `active?` | `200` bill | Changes to future schedule do not rewrite existing obligations/payments. |
+| `PATCH /api/v1/bills/{billId}` | `provider?`, `accountLabel?:string|null`, `amount?`, `currency?`, `nextDueDate?:date|null`, `recurrence?`, `active?`, `documentIds?` | `200` bill | Updates preserve generated obligations and recorded payments. A generated one-time obligation locks the bill amount, currency, due date and recurrence. |
 | `POST /api/v1/bills/{billId}/archive` | Empty | `200` bill | Prevents future generation; preserves history. |
 
 Bill is a service relationship; each due instance is an obligation. Generation is asynchronous/idempotent and database uniqueness prevents duplicate source occurrence obligations. Exact recurrence syntax and whether schedule changes revise a pending obligation are unresolved.
 
-Bill DTO: `provider:string`, `accountLabel:string|null`, `amount:string`, `currency:string`, `nextDueDate:date|null`, `recurrence:{frequency,interval,dayOfMonth?,monthOfYear?,timeZone}|null`, `active:boolean`. `frequency` is `weekly|monthly|yearly|custom`; fields not applicable to the selected frequency are omitted. Response adds ID/timestamps/archive time. The `custom` interval grammar remains unresolved.
+Bill DTO: `provider:string`, `accountLabel:string|null`, `amount:string`, `currency:string`, `nextDueDate:date|null`, `recurrence:{frequency,interval,dayOfMonth?,monthOfYear?,timeZone}|null`, `active:boolean`, `documentIds:UUID[]`. `frequency` is `weekly|monthly|yearly|custom`; fields not applicable to the selected frequency are omitted. Response adds ID/timestamps/archive time. The `custom` interval grammar remains unresolved.
 
 ## 10. Subscription APIs
 
@@ -224,6 +224,7 @@ Insurance DTO: `insurer:string`, `policyNumber:string|null`, `category:string`, 
 | `GET /api/v1/loans/{loanId}` | UUID | `200` loan | Caller-owned only. |
 | `PATCH /api/v1/loans/{loanId}` | `lender?`, `principal?`, `currency?`, `interestRate?:decimal-string|null`, `startDate?`, `endDate?:date|null`, `paymentFrequency?`, `status?` | `200` loan | Does not silently rewrite installments or payments; schedule terms do not regenerate existing history. |
 | `POST /api/v1/loans/{loanId}/archive` | Empty | `200` loan | Preserves repayment history and obligations. |
+| `POST /api/v1/loans/{loanId}/installments` | `{dueDate,principalDue,interestDue}` | `201` installment | Adds the supplied installment to an active caller-owned loan in the loan currency and creates one linked obligation. Principal and interest are nonnegative decimals with a positive combined total. |
 | `GET /api/v1/loans/{loanId}/installments` | `status`, `dueFrom`, `dueTo`, pagination/sort | `200` page | Loan must be caller-owned. |
 | `GET /api/v1/loans/{loanId}/installments/{installmentId}` | UUIDs | `200` installment with optional obligation summary | Installment must belong to path loan and caller. |
 
@@ -300,14 +301,15 @@ Allowed PRD file types are PDF, JPEG, PNG. Maximum size and MIME allowlist detai
 | `GET /api/v1/reminders/{reminderId}` | UUID | `200` reminder | Caller-owned only. |
 | `PATCH /api/v1/reminders/{reminderId}` | `{scheduledAt?,enabled?}` | `200` reminder | Only user-editable preferences; ownership enforced. |
 | `DELETE /api/v1/reminders/{reminderId}` | UUID | `204` | Removes/cancels user's reminder only; delivery/audit history retention policy applies. |
-| `GET /api/v1/notifications` | `unread`, `channel`, pagination/sort | `200` page | In-app/email delivery state visible only to recipient. |
+| `GET /api/v1/notifications` | `unread`, `channel`, `archived` (default `false`), pagination | `200` page | In-app/email delivery state visible only to recipient. |
 | `GET /api/v1/notifications/{notificationId}` | UUID | `200` notification | Caller-owned recipient only. |
 | `PATCH /api/v1/notifications/{notificationId}/read` | Empty | `200` notification | Sets `readAt`; idempotent. |
-| `POST /api/v1/notifications/read-all` | Optional filters | `204` | Marks caller's matching in-app notifications read. |
+| `POST /api/v1/notifications/{notificationId}/archive` | Empty | `200` notification | Sets `archivedAt` once for the caller-owned notification. |
+| `POST /api/v1/notifications/read-all` | Empty | `204` | Marks caller's matching in-app notifications read. |
 | `GET /api/v1/notification-preferences` | — | `200` preference object | Includes configured in-app/email choices only. |
 | `PATCH /api/v1/notification-preferences` | Partial channel/type preferences | `200` preferences | Email only if configured; supported fields and keys are defined below. |
 
-Reminder DTO: `id,sourceType,sourceId,scheduledAt,status,channel,createdAt,updatedAt`; create fields `sourceType,sourceId,scheduledAt,channel?`, PATCH fields `scheduledAt?,enabled?`. `sourceType` is one of `bill|subscription|insurance_policy|loan_installment|warranty|maintenance|budget`. Notification DTO: `id,reminderId|null,channel,status,readAt,createdAt`. Notification preferences DTO is `{channels:{inApp:boolean,email:boolean},byReminderType:{bill:{inApp:boolean,email:boolean},subscription:{inApp:boolean,email:boolean},insurancePremium:{inApp:boolean,email:boolean},loanInstallment:{inApp:boolean,email:boolean},warranty:{inApp:boolean,email:boolean},maintenance:{inApp:boolean,email:boolean},budget:{inApp:boolean,email:boolean}}}`. These seven `byReminderType` keys are the complete supported MVP preference keys; no arbitrary keys are accepted. All channel fields are required on GET; PATCH accepts any subset of channel flags and/or type entries; omitted values remain unchanged. `DELETE /reminders/{id}` cancels the reminder, retaining delivery/audit history; it does not delete notifications.
+Reminder DTO: `id,sourceType,sourceId,scheduledAt,status,channel,createdAt,updatedAt`; create fields `sourceType,sourceId,scheduledAt,channel?`, PATCH fields `scheduledAt?,enabled?`. `sourceType` is one of `bill|subscription|insurance_policy|loan_installment|warranty|maintenance|budget`. Notification DTO: `id,reminderId|null,channel,status,readAt,archivedAt,createdAt`. Notification preferences DTO is `{channels:{inApp:boolean,email:boolean},byReminderType:{bill:{inApp:boolean,email:boolean},subscription:{inApp:boolean,email:boolean},insurancePremium:{inApp:boolean,email:boolean},loanInstallment:{inApp:boolean,email:boolean},warranty:{inApp:boolean,email:boolean},maintenance:{inApp:boolean,email:boolean},budget:{inApp:boolean,email:boolean}}}`. These seven `byReminderType` keys are the complete supported MVP preference keys; no arbitrary keys are accepted. All channel fields are required on GET; PATCH accepts any subset of channel flags and/or type entries; omitted values remain unchanged. `DELETE /reminders/{id}` cancels the reminder, retaining delivery/audit history; it does not delete notifications.
 
 Channels in MVP are in-app and email when configured. Notification generation/delivery states are persisted; delivery may be asynchronous. Do not promise email delivery success synchronously.
 
@@ -318,7 +320,7 @@ All calculations are server-side, bounded by date filters, scoped by owner, and 
 | Method/path | Query | Success and rules |
 |---|---|---|
 | `GET /api/v1/dashboard/summary` | `from`, `to`, optional `currency` | `200` `{from,to,totals:[{currency,completedExpenseAmount,incomeAmount,paymentAmount}],upcomingObligationCount,overdueObligationCount,activeSubscriptionCount,activeLoanCount}`; dates required. |
-| `GET /api/v1/dashboard/upcoming-obligations` | `days` (default 30 per PRD), optional `asOf` date | `{asOf,days,items:[obligation DTO]}`; overdue included, cancelled excluded from outstanding totals. |
+| `GET /api/v1/dashboard/upcoming-obligations` | `days` (default 30 per PRD), optional `asOf` date | `{asOf,days,items:[obligation DTO],outstandingByCurrency:[OutstandingBalance]}`; overdue items included. |
 | `GET /api/v1/dashboard/recent-transactions` | `limit` 1–100, default 20 | `{items:[{type,id,date,amount,currency,description,status}]}` with type `expense|income|payment`; payment activity does not become expense activity. |
 | `GET /api/v1/analytics/expenses` | `from`, `to`, `currency?`, `categoryId?` | `{from,to,totals:[{currency,amount,count}],series:[{date,categoryId,amount,count}]}`; completed only, grouped by currency where not filtered. |
 | `GET /api/v1/analytics/income` | `from`, `to`, `currency?` | `{from,to,totals:[{currency,amount,count}],series:[{date,amount,count}]}`. |
@@ -326,6 +328,8 @@ All calculations are server-side, bounded by date filters, scoped by owner, and 
 | `GET /api/v1/analytics/monthly-trends` | `from`, `to`, `metrics?` enum list `expenses,income,payments` | `{from,to,items:[{month,currency,expenseAmount,incomeAmount,paymentAmount}]}`. |
 | `GET /api/v1/analytics/budget-performance` | `from`, `to`, `budgetId?` | `{from,to,budgets:[{budgetId,currency,budgetAmount,spentAmount,remainingAmount,utilizationPercent}]}`; expenses only per expense policy. |
 | `GET /api/v1/analytics/savings-summary` | `from`, `to`, `currency?` | `{currency,from,to,incomeAmount,expenseAmount,savingsAmount}` per currency; MVP savings is recorded income minus completed expenses, grouped by currency, with no cross-currency conversion. |
+
+`OutstandingBalance` contains `currency`, `outstandingAmount` and `overdueAmount` (decimal strings), and integer `obligationCount`, `overdueCount`, and `upcomingCount`. The total and total count are a snapshot of all current positive, open obligations, including dates beyond the selected horizon. Overdue dates precede `asOf`. Upcoming counts and the upcoming items cover `asOf` through `asOf + days`, inclusive. `asOf` classifies due dates and does not reconstruct historical balances. Paid, cancelled, and archived obligations are excluded. The calculation deducts payments linked to each obligation and groups the results by currency.
 
 ## 20. AI Assistant APIs
 
@@ -484,7 +488,7 @@ Validation errors may include multiple field details. Do not include rejected se
 7. AI sync/async/streaming mode, retention, provider/model, usage limits, and final citation schema.
 8. Household API and membership/role permissions remain future scope and are not part of MVP.
 9. Refund/reversal workflow and payment correction behavior; current contract preserves records and does not define a reversal endpoint. A defined payment correction or reversal workflow is required before allowing currency changes or expense status changes that would otherwise invalidate existing payment associations.
-10. Expense status transition graph (the allowed values and analytics inclusion are defined; PRD does not define which transitions between those values are legal). Resolve this domain decision before implementing expense status transitions. Any transition that would invalidate linked payments also depends on the payment correction or reversal decision above.
+10. An unpaid pending expense can become completed or cancelled. Additional status changes depend on the refund and reversal workflow above.
 
 ## Validation and source alignment
 
