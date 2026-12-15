@@ -28,6 +28,29 @@ enum Catalog {
     final String path,table;
     final List<String> required,editable,fields;
     Catalog(String path,String table,String req,String edit,String fields){this.path=path;this.table=table;this.required=words(req);this.editable=words(edit);this.fields=words(fields);}
+    String[] sortableFields(){
+        String fields=switch(this){
+            case CATEGORIES -> "name type createdAt";
+            case METHODS -> "name createdAt";
+            case BILLS -> "provider nextDueDate amount createdAt";
+            case EXPENSES -> "expenseDate amount merchant status createdAt";
+            case INCOME -> "incomeDate amount source createdAt";
+            case BUDGETS -> "periodStart periodEnd amount createdAt";
+            case SUBSCRIPTIONS -> "provider nextRenewalDate status createdAt";
+            case ASSETS -> "name category purchaseDate createdAt";
+            case WARRANTIES -> "provider startDate endDate createdAt";
+            case MAINTENANCE -> "maintenanceDate status cost createdAt";
+            case INSURANCE -> "insurer startDate endDate status createdAt";
+            case LOANS -> "lender startDate endDate principal createdAt";
+            case OBLIGATIONS -> "dueDate amountDue status createdAt";
+            case PAYMENTS -> "paymentDate amount createdAt";
+            case INSTALLMENTS -> "sequenceNumber dueDate status";
+            case PRICES -> "effectiveFrom amount createdAt";
+            case DOCUMENTS -> "createdAt fileName status";
+            case CONVERSATIONS -> "updatedAt createdAt";
+        };
+        return fields.split(" ");
+    }
     static List<String> words(String s){return s.isBlank()?List.of():List.of(s.split(" "));}
     static Catalog path(String path){return Arrays.stream(values()).filter(c->c.path.equals(path)).findFirst().orElseThrow(Api::missing);}
     static String column(String field){
@@ -49,7 +72,11 @@ enum Catalog {
                 if(amount.signum()<0||amount.signum()==0&&!key.equals("interestRate"))throw invalid("Amount must be positive.");return amount;
             }
             if(key.equals("currency")||key.equals("purchaseCurrency")){Currency.getInstance(v.asText());return v.asText();}
-            if(key.endsWith("Id"))return UUID.fromString(v.asText());
+            if(key.endsWith("Id")){
+                UUID id=UUID.fromString(v.asText());
+                if(!id.toString().equalsIgnoreCase(v.asText()))throw invalidField(key,"Use a full UUID.");
+                return id;
+            }
             if(key.endsWith("Date")||Set.of("periodStart","periodEnd","effectiveFrom","effectiveTo").contains(key))return LocalDate.parse(v.asText());
             if(key.equals("active")){if(!v.isBoolean())throw invalid("Expected true or false.");return v.booleanValue();}
             if(Set.of("tags","insuredParties").contains(key)){
@@ -59,7 +86,9 @@ enum Catalog {
             }
             if(key.equals("recurrence")||key.equals("premiumSchedule")){Schedule.validate(v,key);return v.toString();}
             if(this==INSURANCE&&key.equals("coverage")){
-                if(!v.isObject()||v.size()!=1||!v.path("description").isTextual())throw invalid("Coverage requires a description.");
+                if(!v.isObject()||v.size()!=1||!v.path("description").isTextual()||
+                   v.path("description").asText().isBlank()||v.path("description").asText().length()>4096)
+                    throw invalid("Coverage requires a description of 1 to 4096 characters.");
                 return v.toString();
             }
             if(!v.isTextual()||v.asText().isBlank()||v.asText().length()>4096)throw invalid("Invalid "+key+".");
@@ -71,7 +100,10 @@ enum Catalog {
             }
             if(key.equals("type")&&!v.asText().equals("expense"))throw invalid("Only expense categories are supported.");
             return v.asText();
-        }catch(IllegalArgumentException|DateTimeException e){throw invalid("Invalid "+key+".");}
+        }catch(Failure e){
+            if(e.status==422&&e.details.isEmpty())throw invalidField(key,e.getMessage());
+            throw e;
+        }catch(IllegalArgumentException|DateTimeException e){throw invalidField(key,"Invalid "+key+".");}
     }
     String bind(String field){return this==INSURANCE&&field.equals("coverage")?"cast(? as jsonb)":sqlValue(field);}
 }

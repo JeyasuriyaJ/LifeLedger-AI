@@ -5,6 +5,8 @@ import java.time.*;
 import java.math.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import static app.lifeledger.Api.*;
 import static app.lifeledger.Catalog.*;
 
@@ -35,10 +37,35 @@ class Analytics {
         counts.put("activeSubscriptionCount",db.queryForObject("select count(*) from subscriptions where owner_user_id=? and status='active' and archived_at is null",Long.class,owner()));
         counts.put("activeLoanCount",db.queryForObject("select count(*) from loans where owner_user_id=? and status='active' and archived_at is null",Long.class,owner()));return data(counts);
     }
-    @GetMapping("/dashboard/upcoming-obligations") Object upcoming(@RequestParam(defaultValue="30") int days,@RequestParam(required=false) LocalDate asOf){
-        if(days<0||days>3660)throw invalid("Invalid horizon.");if(asOf==null)asOf=LocalDate.now(records.zone(owner()));
-        var rows=db.query("select * from obligations where owner_user_id=? and due_date<=? and status not in ('paid','cancelled') order by due_date,id",(rs,i)->records.row(OBLIGATIONS,rs),owner(),asOf.plusDays(days));
-        rows.forEach(r->records.enrich(OBLIGATIONS,owner(),r));return data(Map.of("asOf",asOf,"days",days,"items",rows));
+    @GetMapping("/dashboard/upcoming-obligations")
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    Object upcoming(@RequestParam(defaultValue="30") int days,@RequestParam(required=false) LocalDate asOf){
+        if(days<0||days>3660)throw invalid("Invalid horizon.");
+        UUID user=owner();
+        if(asOf==null)asOf=LocalDate.now(records.zone(user));
+        LocalDate until=asOf.plusDays(days);
+        var rows=db.query("""
+            select * from obligations where owner_user_id=? and due_date<=?
+            and status not in ('paid','cancelled') and archived_at is null order by due_date,id
+            """,(rs,i)->records.row(OBLIGATIONS,rs),user,until);
+        rows.forEach(r->records.enrich(OBLIGATIONS,user,r));
+        var balances=db.queryForList("""
+            select currency, sum(balance)::text as "outstandingAmount", count(*) as "obligationCount",
+                coalesce(sum(balance) filter(where due_date<?),0)::text as "overdueAmount",
+                count(*) filter(where due_date<?) as "overdueCount",
+                count(*) filter(where due_date between ? and ?) as "upcomingCount"
+            from (
+                select o.currency,o.due_date,o.amount_due-coalesce((
+                    select sum(p.amount) from payments p
+                    where p.owner_user_id=o.owner_user_id and p.obligation_id=o.id
+                ),0) as balance
+                from obligations o where o.owner_user_id=?
+                    and o.status not in ('paid','cancelled') and o.archived_at is null
+            ) outstanding
+            where balance>0
+            group by currency order by currency
+            """,asOf,asOf,asOf,until,user);
+        return data(Map.of("asOf",asOf,"days",days,"items",rows,"outstandingByCurrency",balances));
     }
     @GetMapping("/dashboard/recent-transactions") Object recent(@RequestParam(defaultValue="20") int limit){
         if(limit<1||limit>100)throw invalid("Limit must be between 1 and 100.");
@@ -63,6 +90,75 @@ class Analytics {
     @GetMapping("/analytics/budget-performance") Object budgets(@RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam(required=false) UUID budgetId){
         dates(from,to);var ids=db.queryForList("select id from budgets where owner_user_id=? and archived_at is null and period_start<=? and period_end>? and (cast(? as uuid) is null or id=?) order by period_start,id",UUID.class,owner(),to,from,budgetId,budgetId);
         return data(Map.of("from",from,"to",to,"budgets",ids.stream().map(this::performance).toList()));
+    }
+    private Object activitySeries(LocalDate from,LocalDate to,String currency,UUID categoryId,boolean expenses){
+        dates(from,to);
+        String source=expenses
+            ? "select expense_date as day,currency,category_id,amount from expenses where owner_user_id=? and status='completed' and archived_at is null"
+            : "select income_date as day,currency,null::uuid as category_id,amount from income_entries where owner_user_id=? and archived_at is null";
+        var rows=db.queryForList("""
+            select day as date,currency,category_id as "categoryId",sum(amount)::text as amount,count(*) as count,
+                grouping(day) as subtotal
+            from (
+            """+source+"""
+            ) activity where day between ? and ? and (cast(? as text) is null or currency=?)
+                and (cast(? as uuid) is null or category_id=?)
+            group by grouping sets ((currency),(currency,day,category_id))
+            order by currency,day,category_id
+            """,owner(),from,to,currency,currency,categoryId,categoryId);
+        var totals=new ArrayList<Map<String,Object>>();
+        var series=new ArrayList<Map<String,Object>>();
+        for(var row:rows){
+            boolean subtotal=((Number)row.remove("subtotal")).intValue()==1;
+            if(subtotal)row.remove("date");
+            if(subtotal||!expenses)row.remove("categoryId");
+            if(subtotal)totals.add(row);else series.add(row);
+        }
+        return data(Map.of("from",from,"to",to,"totals",totals,"series",series));
+    }
+    @GetMapping("/analytics/expenses")
+    Object expenses(@RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam(required=false) String currency,
+                    @RequestParam(required=false) UUID categoryId){
+        return activitySeries(from,to,currency,categoryId,true);
+    }
+    @GetMapping("/analytics/income")
+    Object income(@RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam(required=false) String currency){
+        return activitySeries(from,to,currency,null,false);
+    }
+    @GetMapping("/analytics/category-breakdown")
+    Object categoryBreakdown(@RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam(required=false) String currency){
+        dates(from,to);
+        var items=db.queryForList("""
+            select e.category_id as "categoryId", c.name as "categoryName",e.currency,sum(e.amount)::text as amount,count(*) as count
+            from expenses e left join categories c on c.id=e.category_id and (c.system or c.owner_user_id=e.owner_user_id)
+            where e.owner_user_id=? and e.expense_date between ? and ? and e.archived_at is null and e.status='completed'
+                and (cast(? as text) is null or e.currency=?)
+            group by e.category_id,c.name,e.currency order by e.currency,c.name,e.category_id
+            """,owner(),from,to,currency,currency);
+        return data(Map.of("from",from,"to",to,"items",items));
+    }
+    @GetMapping("/analytics/monthly-trends")
+    Object monthlyTrends(@RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam(required=false) List<String> metrics){
+        dates(from,to);
+        var allowed=Set.of("expenses","income","payments");
+        if(metrics!=null&&(metrics.isEmpty()||!allowed.containsAll(metrics)))throw invalid("Unknown trend metric.");
+        var selected=metrics==null?allowed:Set.copyOf(metrics);
+        var items=db.queryForList("""
+            select to_char(day,'YYYY-MM') as month,currency,
+                coalesce(sum(amount) filter(where metric='expenses'),0)::text as "expenseAmount",
+                coalesce(sum(amount) filter(where metric='income'),0)::text as "incomeAmount",
+                coalesce(sum(amount) filter(where metric='payments'),0)::text as "paymentAmount"
+            from (
+                select expense_date as day,currency,amount,'expenses' as metric from expenses
+                    where owner_user_id=? and ? and archived_at is null and status='completed' and expense_date between ? and ?
+                union all select income_date,currency,amount,'income' from income_entries
+                    where owner_user_id=? and ? and archived_at is null and income_date between ? and ?
+                union all select payment_date,currency,amount,'payments' from payments
+                    where owner_user_id=? and ? and payment_date between ? and ?
+            ) activity group by month,currency order by month,currency
+            """,owner(),selected.contains("expenses"),from,to,owner(),selected.contains("income"),from,to,
+            owner(),selected.contains("payments"),from,to);
+        return data(Map.of("from",from,"to",to,"items",items));
     }
     @GetMapping("/analytics/savings-summary") Object savings(@RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam(required=false) String currency){
         return data(totals(from,to,currency).stream().map(r->Map.of("from",from,"to",to,"currency",r.get("currency"),"incomeAmount",r.get("incomeAmount"),"expenseAmount",r.get("completedExpenseAmount"),"savingsAmount",new BigDecimal(r.get("incomeAmount").toString()).subtract(new BigDecimal(r.get("completedExpenseAmount").toString())).toPlainString())).toList());

@@ -26,8 +26,10 @@ class LedgerApi {
         Catalog c=resource.equals("warranties")?WARRANTIES:resource(resource);
         return data(records.enrich(c,owner(),records.get(c,owner(),id,false)));
     }
-    @PostMapping("/{resource}") ResponseEntity<?> create(@PathVariable String resource,@RequestBody ObjectNode body){
+    @PostMapping("/{resource}") ResponseEntity<?> create(@PathVariable String resource,@RequestBody ObjectNode body,
+            @RequestParam(defaultValue="false") boolean checkInvoice){
         Catalog c=resource(resource);if(Set.of(OBLIGATIONS,PAYMENTS,DOCUMENTS).contains(c))throw missing();
+        if(c==EXPENSES&&checkInvoice)return created(resource,records.createInvoiceExpense(owner(),body));
         return created(resource,records.save(c,owner(),null,body));
     }
     static ResponseEntity<?> created(String path,Map<String,Object> row){return ResponseEntity.created(URI.create("/api/v1/"+path+"/"+row.get("id"))).body(data(row));}
@@ -71,7 +73,30 @@ class LedgerApi {
     @PostMapping("/assets/{id}/warranties") ResponseEntity<?> warranty(@PathVariable UUID id,@RequestBody ObjectNode body){
         if(body.has("assetId"))throw invalid("Use the asset in the request path.");body.put("assetId",id.toString());return created("warranties",records.save(WARRANTIES,owner(),null,body));
     }
-    @GetMapping("/loans/{loan}/installments/{id}") Object installment(@PathVariable UUID loan,@PathVariable UUID id){
-        var row=records.get(INSTALLMENTS,owner(),id,false);if(!loan.equals(row.get("loanId")))throw missing();return data(row);
+    record InstallmentInput(LocalDate dueDate,String principalDue,String interestDue){}
+    @PostMapping("/loans/{loan}/installments") @Transactional ResponseEntity<?> addInstallment(@PathVariable UUID loan,@RequestBody InstallmentInput input){
+        UUID user=owner();
+        var parent=records.get(LOANS,user,loan,true);
+        if(parent.get("archivedAt")!=null||!"active".equals(parent.get("status")))throw conflict("CONFLICT","Only an active loan can receive installments.");
+        if(input.dueDate()==null||input.dueDate().isBefore((LocalDate)parent.get("startDate")))throw invalid("Choose a due date on or after the loan starts.");
+        var principal=installmentAmount(input.principalDue());
+        var interest=installmentAmount(input.interestDue());
+        var total=principal.add(interest);
+        if(total.signum()==0||total.precision()-total.scale()>16)throw invalid("The installment total must be positive and fit the ledger amount.");
+        Integer sequence=db.queryForObject("select coalesce(max(sequence_number),0)+1 from loan_installments where owner_user_id=? and loan_id=?",Integer.class,user,loan);
+        UUID id=db.queryForObject("insert into loan_installments(owner_user_id,loan_id,sequence_number,due_date,principal_due,interest_due,currency) values(?,?,?,?,?,?,?) returning id",
+            UUID.class,user,loan,sequence,input.dueDate(),principal,interest,parent.get("currency"));
+        db.update("insert into obligations(owner_user_id,loan_installment_id,source_type,due_date,recurrence_key,amount_due,currency) values(?,?,'loan_installment',?,?,?,?)",
+            user,id,input.dueDate(),input.dueDate(),total,parent.get("currency"));
+        audit.record(user,"create","loan_installments",id);
+        return created("loans/"+loan+"/installments",installmentRow(loan,id));
+    }
+    private static java.math.BigDecimal installmentAmount(String input){
+        if(input==null||!input.matches("[0-9]{1,16}(\\.[0-9]{1,4})?"))throw invalid("Enter principal and interest as nonnegative decimals.");
+        return new java.math.BigDecimal(input);
+    }
+    @GetMapping("/loans/{loan}/installments/{id}") Object installment(@PathVariable UUID loan,@PathVariable UUID id){return data(installmentRow(loan,id));}
+    private Map<String,Object> installmentRow(UUID loan,UUID id){
+        var row=records.get(INSTALLMENTS,owner(),id,false);if(!loan.equals(row.get("loanId")))throw missing();return records.enrich(INSTALLMENTS,owner(),row);
     }
 }

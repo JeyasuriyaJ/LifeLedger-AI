@@ -39,6 +39,12 @@ class PrivateServices {
     JsonNode call(String path,MediaType mime,Object body){
         if(!workerReady())throw new Failure(503,"SERVICE_UNAVAILABLE","The private AI service is disabled.");
         try{return worker.post().uri(workerUrl+path).header("Authorization","Bearer "+secret).contentType(mime).body(body).retrieve().body(JsonNode.class);}
+        catch(HttpClientErrorException e){
+            int status=e.getStatusCode().value();
+            if(path.equals("/internal/extract")&&(status==422||status==413))
+                throw new Failure(422,"UNREADABLE_DOCUMENT","The document could not be read. Check the file or upload another copy.");
+            throw new Failure(503,"SERVICE_UNAVAILABLE","The configured local provider could not process this request.");
+        }
         catch(RestClientException e){throw new Failure(503,"SERVICE_UNAVAILABLE","The configured local provider could not process this request.");}
     }
 }

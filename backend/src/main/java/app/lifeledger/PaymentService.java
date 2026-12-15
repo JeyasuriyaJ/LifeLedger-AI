@@ -33,10 +33,10 @@ class PaymentService {
                 if(!same)throw conflict("IDEMPOTENCY_CONFLICT","This key belongs to a different payment.");
             }return saved;
         }
-        records.references(user,input);
         String link=links.getFirst();UUID target=(UUID)args.get(link);
         Catalog kind=switch(link){case "obligationId"->OBLIGATIONS;case "expenseId"->EXPENSES;default->MAINTENANCE;};
         var row=records.get(kind,user,target,true);
+        records.references(user,input,Map.of());
         Object amount=row.get(switch(kind){case OBLIGATIONS->"amountDue";case MAINTENANCE->"cost";default->"amount";});
         if(row.get("archivedAt")!=null||amount==null||row.get("currency")==null||kind==OBLIGATIONS&&"cancelled".equals(row.get("status"))||kind==EXPENSES&&!"completed".equals(row.get("status")))throw new Failure(422,"PAYMENT_TARGET_NOT_PAYABLE","Target cannot receive this payment.");
         if(!args.get("currency").equals(row.get("currency")))throw invalid("Payment and target currencies must match.");

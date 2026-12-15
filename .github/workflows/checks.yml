@@ -1,0 +1,118 @@
+name: LifeLedger checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: node --test test-*.mjs
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ledger_fixture
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: ledger_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ledger_fixture -d ledger_acceptance"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn --batch-mode --no-transfer-progress -f backend/pom.xml verify
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install local document fixtures
+        run: |
+          python -m pip install -r ai-service/requirements.txt
+          python -m venv "$RUNNER_TEMP/ledger-moto"
+          "$RUNNER_TEMP/ledger-moto/bin/python" -m pip install 'moto[server,s3]==5.1.17'
+      - name: Run HTTP acceptance
+        env:
+          # Ephemeral job service. The rollback check installs a fixture trigger here.
+          TEST_DISPOSABLE_CLUSTER: '1'
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGDATABASE: ledger_acceptance
+          PGUSER: ledger_fixture
+          PGPASSWORD: disposable-ci-only
+          TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/ledger_acceptance
+          DATABASE_USER: ledger_fixture
+          DATABASE_PASSWORD: disposable-ci-only
+          TEST_WITH_DOCUMENTS: '1'
+          REMINDER_LEAD_DAYS: '2'
+          REMINDER_GENERATION_INTERVAL_MS: '300'
+        run: |
+          export JWT_SECRET="$(openssl rand -base64 32)"
+          export MOTO_PYTHON="$RUNNER_TEMP/ledger-moto/bin/python"
+          python scripts/acceptance.py -v
+          PYTHONPATH=scripts python -m unittest -v security_acceptance.SecurityControls
+      - name: Rehearse migration from V7
+        env:
+          TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/ledger_upgrade
+          DATABASE_USER: ledger_fixture
+          DATABASE_PASSWORD: disposable-ci-only
+          PGPASSWORD: disposable-ci-only
+        run: |
+          createdb -h 127.0.0.1 -U ledger_fixture ledger_upgrade
+          export JWT_SECRET="$(openssl rand -base64 32)"
+          PYTHONPATH=scripts python -m unittest -v migration_acceptance.HistoricalDocuments
+  container-builds:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - service: api
+            context: backend
+          - service: worker
+            context: ai-service
+          - service: web
+            context: .
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build local image
+        run: docker build -f deploy/${{ matrix.service }}.Dockerfile -t lifeledger-check-${{ matrix.service }} ${{ matrix.context }}
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - run: python -m pip install -r requirements.txt httpx==0.28.1
+      - run: python -m unittest -v test_service

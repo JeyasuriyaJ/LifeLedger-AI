@@ -1,6 +1,113 @@
 # LifeLedger AI checkpoint
 
+## Batch review and related records (2026-12-15)
+
+Final API run on disposable services: 23 of 24 HTTP and security checks passed. The worker outage recovery check failed with a queued job reporting SERVICE_UNAVAILABLE and a retry time. Recovery on the expected attempt remains unverified. Investigate fixture startup timing and job progression before declaring recovery reliable. The test database shut down.
+
+The Windows launcher started the existing containers. Only the web and worker services were rebuilt. The live API and database remain at their earlier checkpoint. No persistent database migration or external deployment was attempted.
+
+Documents accepts up to ten files at once. Individual upload failures are visible, duplicate content opens the existing file, and Review next moves to another document awaiting confirmation. Recognized item tables with shipping, GST or discounts use one combined expense draft only when printed totals reconcile. The user still chooses whether to save a financial record.
+
+Assistant now recognizes common ways to ask about balances and appliances. Find related records uses a separate 45 MB all-minilm:22m model on the laptop. It ranks up to 20 owner-scoped candidates on demand and labels the results as possible matches. This is not a persistent pgvector index. The synthetic benchmark matched five paraphrases and returned no results for two unsupported queries. The demo distinguished the City Electricity bill from the payment record and showed ₹3,000 outstanding, ₹2,000 paid and ₹5,000 originally due. The details fit 390, 768 and 1360 pixel widths.
+
+Verification included 30 frontend tests, 10 Python worker tests, Maven verification and all 22 isolated browser workflows, including the supplied Flipkart PDF and OCR. The preview proxy logged two transient timeouts during the passing browser suite. Both affected cases passed again separately without timeouts. The launcher checked both installed Ollama models.
+
+The backend source rejects invalid enum, ID and schedule filters and accepts the specified day interval for custom insurance premiums. Isolated tests verified three ten-day occurrences, the inclusive end date, account isolation and preservation of generated obligations after clearing the schedule. This API feature requires the pending backend upgrade and editor support. Custom bill recurrence remains undecided.
+
+## Receipt intake and local readiness (2026-12-12)
+
+Final check after redaction changes: all 23 HTTP and security checks passed again in 181.8 seconds. The signed-in Docker demo displayed the expected ₹3,000 electricity balance in Assistant and the saved-email chooser in Documents. The web proxy returned one copy of each tested privacy header. The existing database was preserved.
+
+The web container serves saved email imports, expanded invoice tables and explicit choices for ambiguous dates. In Documents, select **Import from a saved email**, choose an .eml file and select a receipt. Parsing stays in the browser. This is a manual file import, without background inbox access. Chrome checked that only the selected attachment was uploaded, using the content hash verified by the server.
+
+The refreshed frontend passed 29 tests. All 20 browser workflows passed with the OCR fixture and the supplied marketplace invoice. After adding the two date-choice buttons, the stacked invoice, marketplace and document draft tests passed again. Tables with mismatched currency or unreconciled totals do not produce individual purchase drafts. No financial entry is saved until reviewed.
+
+The Java 21 Maven build and the 23-test HTTP and security suite passed on isolated infrastructure. Catalog audit checks cover 12 resources, including changed field names, no-op edits and rejected writes. The suite also checks duplicate invoice sessions and concurrent saves. Three SMTP tests used a local mail sink. The V7 upgrade rehearsal passed. A combined browser and recovery run reported a recovery error. A standalone encrypted recovery rerun succeeded in 67 seconds with a disposable keyring, database and bucket. The first failure has not been conclusively explained.
+
+All eight Python worker tests passed. Running `scripts/check_local_ranking.py` on the laptop returned the 13 expected citations in both modes across 16 synthetic queries. Local evidence matching took 0.01 seconds in total and Ollama took 25.4 seconds. The check compares citation sets, not rank order, general accuracy or real-world latency.
+
+The Windows launcher succeeded against running containers. Initialization in a temporary directory refused to overwrite existing settings. The live proxy omitted synthetic query and referrer values from access logs. The backend validation and error redaction changes were checked on a disposable API. The installed API and persistent database have not been upgraded. The Compose API and Ollama health check definitions will apply on container recreation. No production delivery, staging rollout or public deployment was performed.
+
+## Local Ollama integration (2026-12-12)
+
+The development laptop uses the optional Compose profile with Ollama 0.40.22 and Qwen 2.5 0.5B on CPU. The model is stored in a named volume. The worker asks the model to rank up to four matching passages and validates the selected index. Competing matches remain visible. This is evidence retrieval with local ranking, not free-form generation.
+
+Eight Python tests passed, including a synthetic 16-question local retrieval benchmark with 13 expected citations, all returned, and six no-match queries. In separate real Ollama checks, two single-record questions returned the correct citations and an unsupported appliance question returned none. The demo browser showed ₹3,000.00 outstanding for City Electricity, due 15 Dec 2026, partially paid, and a source link. Only the web and worker were rebuilt. The persistent API upgrade remains pending.
+
+## Ledger interface (2026-12-12)
+
+Obligations shows unpaid balances by currency, overdue counts, the next deadline, search and status filters. Overview puts outstanding balances first. Documents lists up to eight files directly, and record actions use a more compact layout. The web container and local Vite preview were rebuilt with matching asset names. The persistent API and database were left unchanged.
+
+All 25 frontend tests and six isolated Chrome workflows passed on the refreshed build. These covered ledger and reminder controls including filters, marketplace invoice review, document drafts, reporting periods, lifecycle forms and ledger viewports. Separate demo checks opened a library file and verified no horizontal overflow on Obligations at 390 and 1320 pixels. The preview guard accepted the fresh build and rejected missing and stale test builds.
+
+## Concurrent draft saves (2026-12-12)
+
+The expense editor requests a transactional duplicate check on its first invoice save. The local Maven build and React build passed. On disposable services, three concurrent submissions of the same invoice, amount, date and currency created one expense. Two returned conflicts. A separate amount and an explicit override both succeeded. Chrome also passed the document draft workflow at three widths. The running Docker API still requires an approved upgrade to enforce this check.
+
+## Invoice, citation and audit checks (2026-12-12)
+
+Verified the updated source against disposable local services. The five-hour meter crossed the requested 30% remaining boundary between readings (37% then 28%). No persistent database migration or Compose rollout was performed.
+
+- Identical receipt bytes under a new filename reopen the original active or archived document. A supported multi-item table produces individual drafts when the line totals reconcile with the stated currency and invoice total. English month names can populate the draft date. Chrome passed the final document draft and chat workflows, including active and archived duplicate uploads, in 102 seconds.
+- The lexical assistant requires coverage of the meaningful question terms in a source label and passage. Tests cover missing products and mixed-script queries. This can decline paraphrased questions even when a relevant document exists.
+- Catalog edits record changed field names without raw values. Field-specific validation covers monetary amounts, currency, UUIDs, calendar dates and booleans. Local failure-path checks covered rejected synthetic passwords and amounts in responses and server logs.
+- Maven verification, 25 frontend tests, six worker tests and 18 HTTP/security cases passed. The latter ran in 239 seconds. Broader retrieval evaluation, other invoice layouts, concurrent expense creation, hosted checks and production recovery remain open.
+
+## Customer workflow checks (2026-12-11)
+
+The first visit now offers receipt upload, bill entry and expense tracking. Users can start a conversation by asking a question. The reminder picker uses the account time zone. The editor keeps its actions in view and displays related fields side by side on wider screens.
+
+The frontend build and 23 Node checks passed. In isolated Chrome at 390, 768 and 1440 pixels, the five-page marketplace fixture produced five separate suggestions. Selecting the adapter created one pending expense with its PDF attached. Reopening the document and retrying the same amount, currency and date displayed a warning. Cancelling preserved one expense. The check matches active expenses linked to the same document and permits a deliberate second entry. It does not guarantee cross-device deduplication. The private PDF is supplied through TEST_MARKETPLACE_PDF and is excluded from source control.
+
+Other passing browser checks included first visit, purchase and bill drafts, direct chat and citations, corrected and rejected evidence, validation focus, reminder editing, overview commitments and ledger viewports. Automatic date interpretation remains conservative for ambiguous dates.
+
 Use the [Windows startup guide](README.md#start-lifeledger-on-windows) to run the local app. The dated checkpoints below document successive builds. Consult the [current checklist](TODO.md) for outstanding work.
+
+## Local verification checkpoint (2026-12-09)
+
+Feature work stopped when the five-hour meter showed 20% remaining. Verification used synthetic accounts, a disposable PostgreSQL cluster, private fixture services and headless Chrome. The regular Compose deployment and its database were not upgraded.
+
+- Assets now show maintenance history, warranties and the source documents attached to either. Chrome opened the correct source at 390, 768 and 1440 pixels and verified that service history was scoped to the selected asset.
+- Historical expenses retain the names of disabled categories and payment methods when edited. New records exclude those disabled choices. The editor focuses a field identified by the API, verified by correcting a missing purchase currency and saving in Chrome.
+- The API returns field-specific validation for paired amounts and currencies, date ranges, incomplete subscription price edits and several catalog fields. Payment tests exercised competing expense and maintenance payments, rollback of an installment settlement after a simulated failure, and safe replay.
+- Tesseract OCR now reports mean recognized-word confidence and the contributing word count. The scanned-document browser workflow and the digital-PDF review and citation HTTP workflow both passed. The assistant now excludes weaker matches when a record matches every search term. Five fixture questions cover specific appliance references, a broad query and insufficient evidence.
+- Maven verification passed (4 tests), frontend build passed, all 21 frontend tests and all 5 worker tests passed. The complete HTTP suite passed all 16 cases in 144.736 seconds after a fixture retry was added for the authentication rate limit. The final two editor browser tests also passed on a dedicated API port. Hosted CI and production services remain unverified.
+
+Next independent work includes expanding retrieval evaluation to absent products with similar wording and verifying field-level audit history. Open policy and production tasks are listed in [TODO](TODO.md).
+
+## Contract and security checkpoint (2026-12-08)
+
+The [contract audit](docs/CONTRACT_AUDIT.md) groups 112 PRD requirements and 121 tabulated API method/path pairs by domain, implementation and remaining gaps. The local source now has configurable per-account write, document and assistant limits. Payments expose the target label and identifier. The UI supports expense metadata, multiple document associations, optional chat titles and a read-only chat archive.
+
+All 12 HTTP workflows plus the archived-chat Chrome test passed together in 141.224 seconds. The document draft test passed at three viewport sizes in 60.716 seconds, including linking a second source, removing it and reopening the remaining document. The three security integration checks plus the payment workflow passed together in 67.426 seconds. Four Java unit tests and 21 frontend tests passed. Credential checks cover the synthetic API fixture log. These results do not establish behavior of a production log collector.
+
+Feature work paused when the five-hour usage meter reached 30% remaining. Four worker regressions also passed. All three check-only Docker images built successfully. Docker Desktop was started for these separate image builds. The workflow defines check-only container builds and pull-request dependency review. It has not been published or run on GitHub during this checkpoint. No Compose service recreation or persistent database migration was performed.
+
+## Reports, document retrieval and sessions (2026-12-06)
+
+Feature work paused when the five-hour usage window reached 20% remaining. The final 12 HTTP scenarios passed in 91.617 seconds on an isolated PostgreSQL database.
+
+Scoped document passages and exact citations are implemented in V9. A disposable migration from V7 passed in 25.087 seconds and preserved a prior session and citation while indexing the corrected text of a historical extraction. The separate end-to-end test retrieved a late reference, reopened the passage and excluded rejected and archived documents from new questions. The extraction recovery test covered a worker restart and a temporarily unavailable object, including the three-attempt limit and successful manual retry.
+
+The four new reporting endpoints cover expense and income series, category breakdown and monthly trends. PostgreSQL verification covered currency separation, exclusion of pending expenses, partial payments, period bounds, account isolation and system category names. Chrome verified period and deadline controls, category totals and monthly activity, plus mobile income filtering, sorting and paging. Active-session revocation and sign-out-everywhere passed a separate Chrome test. Three loopback mail tests passed, covering password reset and reminder delivery.
+
+All 13 browser scenarios passed across two runs: 12 with the private PDF fixture and the opt-in scanned-document scenario with disposable containerized Tesseract. The latter checked PNG, JPEG, and scanned PDF review plus citation navigation in 37.340 seconds. Frontend build, 21 Node tests, Java verification and four worker tests passed. Document search, archive access and plain-text correction are available in the source build.
+
+The running local Compose app was observed on migration V7. Automatic approval review blocked recreating the running services and migrating persistent data without specific authorization. The user-facing changes were exercised against disposable databases.
+
+## Development checkpoint (2026-12-06)
+
+Feature work paused when the five-hour window reached 20% remaining. The final combined run passed all 14 scenarios (11 HTTP and three headless Chrome) in 159.468 seconds and shut down its disposable database.
+
+The Documents screen now shows the latest extraction attempt, its outcome, and the next scheduled retry when available. The owner-only processing-status endpoint returns an empty result before queueing. An unreadable PDF stops after one attempt and can be submitted for processing again. Flyway V8 adds diagnostic metadata. Disposable PostgreSQL, private worker and object-store tests covered migration from an empty database, missing upload content, cross-account denial and reprocessing.
+
+List endpoints now validate supported sort fields and directions, and use a stable ID tie-breaker. The HTTP regression checks two-field income ordering across pages, invalid filters, invalid date ranges, session queries and account isolation. During a combined run, synthetic account creation hit the application's login limit. The fixture now honors the server's Retry-After header once. The 11 HTTP cases and Chrome document-chat case then passed together in 80.102 seconds. Chrome separately passed unreadable-document feedback and the confirmed/corrected/rejected evidence path in 32.273 seconds.
+
+The assistant now scores overlapping excerpts and returns the matching excerpt from each candidate. Four worker tests passed, including the authenticated extraction error contract. An end-to-end test with the warranty reference after 80 lines of delivery text passed in 18.038 seconds, including citation identity and cross-account isolation. Retrieval still examines up to 4,000 characters per reviewed document. Full-document indexing and passage-level provenance remain open.
+
+The local GitHub Actions workflow configures frontend, Java, worker and PostgreSQL HTTP checks. Its YAML parsed successfully. Local builds and 21 frontend tests, two backend tests and four worker tests passed. A hosted Actions run and clean dependency installation remain to be verified. The Docker Desktop Linux engine was unreachable during this checkpoint. Testing used disposable services and did not migrate the user's database.
+
+### Previous baseline
 
 Updated 2026-12-01 on Windows 11. The MVP is partially implemented. The four approved specifications in `docs/` remain the design baseline. This checkpoint preserves the working ledger and local document path alongside the verified browser ledger workflows.
 

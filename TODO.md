@@ -2,9 +2,17 @@
 
 For installation and the first demo, follow the [Windows startup guide](README.md#start-lifeledger-on-windows). Checked items below record completed verification.
 
-Last checkpoint 2026-12-01. See [project status](PROJECT_STATUS.md) for test evidence, known issues, and resume instructions. A checked item records a specific verified result.
+Last checkpoint 2026-12-15. See [project status](PROJECT_STATUS.md) for evidence and the verification environment.
+
+## Next regression to resolve
+
+- [ ] Diagnose and rerun `acceptance.LedgerWorkflows.test_worker_outage_recovers`. Check the worker restart and retry timeline, then repeat the full HTTP and security suite. The latest run passed 23 of 24.
 
 ## Verified baseline
+
+- [x] Rebuild web and worker, run all 22 browser cases including the review queue and adjusted invoice, and repeat the two cases with transient preview timeouts.
+
+- [x] Verify unpaid-first ordering, obligation search and filters, document access, invoice review and responsive layouts on the refreshed frontend. Reject missing or stale Vite builds before browser checks.
 
 - [x] Build the Spring Boot JAR targeting Java 21 and migrate an empty PostgreSQL database.
 - [x] Verify bill creation, obligation generation, partial settlement, full settlement, retry handling, cross-owner denial, and API restart persistence.
@@ -16,6 +24,39 @@ Last checkpoint 2026-12-01. See [project status](PROJECT_STATUS.md) for test evi
 - [x] Verify A and B through Chrome at desktop, tablet and Android widths, including payment replay, API restart, session refresh, payment history, sign-out, second-account isolation and category budget performance.
 
 ## Resume here
+
+- [x] Verify simultaneous invoice draft saves under PostgreSQL. Three competing submissions produced one expense, and the explicit separate-expense route remained available.
+
+- [x] Record changed field names on catalog updates and verify expense edits, unchanged values, rejected writes and owner isolation on disposable PostgreSQL.
+- [x] Verify absent-appliance questions and matching Tamil and Hindi terms against synthetic evidence with expected citation IDs.
+- [x] Parse itemized receipt tables with printed column headings and matching grand totals. Recognize printed English month names and warn on ambiguous numeric dates.
+
+- [x] Verify onboarding, direct chat, local reminder scheduling and a real multi-invoice PDF at three viewport widths. Confirm one saved expense and a duplicate warning on retry.
+- [x] Support additional seller labels and stacked, tabbed, spaced and delimited multi-item tables. Test explicit date choices, concurrent duplicate uploads with distinct IDs and simultaneous expense saves on disposable services.
+- [x] Upload up to ten documents in sequence, show individual errors and reuse existing content on duplicate uploads. Test totals with shipping, GST and a coupon on a synthetic receipt.
+- [ ] Expand coverage with consented merchant examples, including wrapped descriptions, zero-value adjustments and nonstandard totals.
+
+- [x] Verify retention of inactive category and payment method references, exclusion from new choices, and editing historical expenses in Chrome.
+- [x] Verify competing expense and maintenance payments and rollback/retry after a simulated failure during installment settlement.
+- [x] Verify field-specific responses for paired monetary fields, budget dates and malformed subscription price changes. Correct a missing purchase currency in Chrome.
+- [x] Open warranty and service documents from an asset at phone, tablet and desktop widths.
+- [x] Show Tesseract confidence during review and exclude weaker citations when a full lexical match exists.
+- [x] Check missing appliances, ambiguous matches and multilingual questions on a 16-question synthetic household dataset. Verify Ollama in Compose and a signed-in demo balance question.
+- [x] Compare the returned citations of both retrieval modes on 16 synthetic questions, including ambiguous queries. Both returned all 13 expected citations.
+- [x] Run on-demand embedding search with local MiniLM. Verify five synthetic paraphrases, two unsupported questions and a demo balance citation.
+- [ ] Measure ranking order and retrieval quality on representative, permissioned household documents beyond the synthetic fixtures.
+- [x] Verify changed fields, rejected writes and identical updates for 12 catalog resources. Exercise loan rate precision, insurance coverage, tags, invalid dates, missing statuses and incomplete amount/currency pairs.
+- [x] Check invalid catalog filters and calendar schedule fields. Rehearse custom day-based insurance premiums and preservation of generated history in an isolated API.
+- [ ] Expose day-based insurance schedules in the editor with the upgraded API. Extend negative contract checks to remaining lifecycle transitions.
+
+- [x] Verify payment target labels through create/replay, list, detail and obligation history.
+- [x] Verify expense tags, location and editing multiple linked documents in Chrome at three widths.
+- [x] Verify archived chat history, read-only access, new named conversations and the conversation summary contract.
+
+- [x] Add four currency-separated financial reports, category charts, monthly activity, selectable deadline horizon, and recently uploaded documents.
+- [x] Add expense and income filters, sorting and paging. Verify the mobile workflow against 21 income entries.
+- [x] Verify individual session revocation and sign-out-everywhere in Chrome. Verify password reset and reminder email behavior using synthetic accounts and a local mail catcher.
+- [x] Verify editable OCR text and citation navigation for scanned PDF, JPEG and PNG with a disposable Tesseract container. Verify filename search and archive navigation in Chrome.
 
 - [x] Turn reviewed receipt and utility statement extractions into prefilled purchase or bill drafts. Verify both drafts in Chrome, save with their original document links, and reopen a linked document from the ledger.
 - [x] Add ledger edits and soft archives, quoted loan installments, and insurance premium schedules. Verify the pending-to-completed expense path, bill archive, reminder management, and installment payment in Chrome. Verify payment preservation and account ownership via HTTP.
@@ -51,7 +92,15 @@ Last checkpoint 2026-12-01. See [project status](PROJECT_STATUS.md) for test evi
 
 ## Remaining MVP and verification
 
-At the 10% five-hour checkpoint on 2026-12-01, the next independent task is to automate the existing frontend, Java and worker regression tests in CI. Open product and external-service items are listed below.
+- [x] Add a local CI workflow for frontend build/tests, Maven verification, worker tests and HTTP acceptance against PostgreSQL 17. Verify YAML structure and local test commands.
+- [x] Define a CI build matrix for the three application images and a dependency review for pull requests. Parse the workflow and verify its three matrix entries locally.
+- [ ] Verify hosted builds and dependency-review results after publishing the workflow.
+- [x] Show extraction attempts, retry scheduling and safe failure feedback. Verify owner isolation, missing uploads, unreadable PDF rejection, manual reprocessing and Chrome error presentation.
+- [x] Validate supported list parameters, multi-field ordering and stable income pagination. Check invalid date ranges and private account results.
+- [x] Return a matching excerpt from within reviewed document evidence and verify a warranty reference beyond the first 640 characters through the API.
+- [x] Index the full reviewed text in owner-scoped passages. Verify a reference beyond character 4,000, correction, rejection, archive exclusion, historical citations and reloaded passage text. Physical page coordinates and vector retrieval remain open.
+- [x] Rehearse V7 to V9 with historical confirmed/rejected extractions and legacy citations on a disposable PostgreSQL database.
+- [ ] Obtain explicit approval before restarting the running Compose services and migrating the persistent local database from V7 to V9.
 
 - [x] Rehearse encrypted ledger and completed-document backup on synthetic data. Restore into fresh destinations, sign in again, verify a partial payment and source bytes, and retrieve a citation. Automated off-machine backups, production cutover and recovery objectives remain open.
 
@@ -61,15 +110,20 @@ At the 10% five-hour checkpoint on 2026-12-01, the next independent task is to a
 
 - [x] Verify in Chrome that subscriptions and insurance premiums generate visible obligations, and that a quoted loan installment can be recorded and paid.
 
-- [ ] Audit each PRD requirement and API endpoint against implementation. Complete DTOs, ownership checks, pagination, filters, archive behavior, validations, analytics and audit history. Add tests for concurrent and interrupted operations.
+- [x] Map the 112 numbered PRD requirements and 121 tabulated API routes by domain to implementation and available evidence. See [contract audit](docs/CONTRACT_AUDIT.md).
+- [ ] Close the outstanding behavioral gaps from that audit and verify each applicable endpoint contract. Complete DTOs, ownership checks, pagination, filters, archive behavior, validations, analytics and audit history. Add tests for concurrent and interrupted operations.
 - [ ] Resolve custom recurrence, automated amortization, and refunds or reversals. Preserve existing obligations and payments throughout.
-- [ ] Finish document job observability and evaluate optional live updates. Reminder delivery and its SMTP retry policy have passed against the local mail sink.
-- [ ] Connect and verify an inbound receipt email service for automatic intake.
+- [x] Verify recovery on the second attempt after a worker outage, three attempts when the fixture original is unavailable, and manual recovery after restoring the original. Optional live updates remain open. Reminder delivery and its SMTP retry policy have passed against the local mail sink.
+- [x] Import selected attachments from saved .eml files locally. Verify explicit selection, digest and review at three browser widths.
+- [ ] Connect and verify an inbound receipt email service for automatic intake after provider approval.
 - [ ] Complete approved document and retrieval architecture, including owner-scoped chunking, embeddings, citations, provenance and job observability. Verify malformed files, storage failure, and disabled integrations.
-- [ ] Validate session rotation/revocation, password reset, CSRF, rate limits, log redaction, archive isolation, and worker authentication through integration tests.
+- [x] Verify session rotation, rejection of the old session, missing-CSRF rejection, synthetic credential redaction in normal API logs, per-account mutation quotas, upload quotas and assistant quotas. Verify that concurrent requests share a budget and the next minute resets it.
+- [x] Check failed writes, invalid filters and credentials in local API logs and responses. Verify Nginx access logs omit query and referrer markers.
+- [ ] Verify production error logs, provider configuration and scale limits.
 - [ ] Resolve JPA mapping coverage and the planned PostgreSQL/pgvector, Redis and WebSocket/STOMP integration. Obtain approval for any proposed architectural change.
 - [ ] Configure recurring encrypted backups, off-machine storage, key recovery, and retention. Test the production-sized restore and cutover against the 24-hour recovery point and four-hour recovery time targets. The local synthetic encrypted restore drill passed.
-- [ ] Finish reproducible local provisioning, CI, deployment instructions, secret configuration, health checks, and staging verification. Repeat the full acceptance suite on a clean Windows installation with Java 21.
+- [x] Provide a Windows initializer and launcher. Verify the no-overwrite guard, active container checks, private storage readiness, API, web, database and Ollama model discovery.
+- [ ] Verify cold startup on a clean Windows installation, hosted CI, deployment instructions, secret configuration and staging. Repeat the full acceptance suite with Java 21.
 - [ ] Update the README and this checklist at each verified stage. Complete the MVP only after the documented functionality, persistence, and end-to-end acceptance checks pass.
 
 ## Decisions still requiring the user

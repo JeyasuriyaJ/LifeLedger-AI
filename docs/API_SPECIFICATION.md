@@ -135,7 +135,15 @@ Income DTO: `amount:string`, `currency:string`, `incomeDate:YYYY-MM-DD`, `source
 
 Budget DTO: `periodStart`, `periodEnd` (exclusive), `categoryId:UUID|null` (null means whole-period), `amount:string`, `currency:string`; response adds `id`, timestamps, `archivedAt`. Performance DTO: `{budgetId,currency,budgetAmount,spentAmount,remainingAmount,utilizationPercent,from,to}`; percent is a decimal string, all money values strings.
 
+### Concurrent invoice drafts
+
+The expense editor requests `POST /api/v1/expenses?checkInvoice=true` for an invoice draft. The API locks the attached documents in stable order within the save transaction. An active expense with any shared document, matching expense date, currency and numeric amount returns `409 DUPLICATE_INVOICE_EXPENSE`. A user who confirms a separate expense can use the ordinary POST route. Manual entries retain the existing behavior.
+
 ## 8. Payment Method APIs
+
+Catalog update audit entries store a sorted list of changed field names in `change_metadata.changedFields`. Repeating an identical edit records an empty list. The metadata omits submitted values.
+
+New expense and payment associations require active references. Editing an expense may retain its existing inactive category or payment method. Replaying the same successful payment with the original idempotency key returns its original result even if the payment method was subsequently disabled.
 
 | Method/path | Request/query | Success | Rules |
 |---|---|---|---|
@@ -267,7 +275,7 @@ Example body:
 }
 ```
 
-Payment DTO: `amount:decimal-string`, `currency:ISO-4217`, `paymentDate:date`, `paymentMethodId:UUID|null`, and target IDs `obligationId:UUID|null`, `expenseId:UUID|null`, `maintenanceId:UUID|null`. Response adds `id`, `createdAt`, and the single target summary. Exactly one target ID must be non-null: obligation OR expense OR maintenance. No target is `422 PAYMENT_TARGET_REQUIRED`; more than one target is `422 PAYMENT_TARGET_CONFLICT`. Thus each payment references at most one obligation and cannot combine an obligation with an expense or maintenance record. All targets must belong to caller and have matching currency. Payment method, when supplied, must belong to caller. Expense-target payments require a `completed`, unarchived expense. For a maintenance target, reject payment creation with `422 PAYMENT_TARGET_NOT_PAYABLE` if either `cost` or `currency` is null. This API restriction is stricter than the database's nullable FK shape and is enforced as a domain invariant.
+Payment DTO: `amount:decimal-string`, `currency:ISO-4217`, `paymentDate:date`, `paymentMethodId:UUID|null`, and target IDs `obligationId:UUID|null`, `expenseId:UUID|null`, `maintenanceId:UUID|null`. Response adds `id`, `createdAt`, and the single `target` summary (`type`, `id`, and human-readable `label`). Payment list, detail, history and idempotent replay expose the same fields. Exactly one target ID must be non-null: obligation OR expense OR maintenance. No target is `422 PAYMENT_TARGET_REQUIRED`; more than one target is `422 PAYMENT_TARGET_CONFLICT`. Thus each payment references at most one obligation and cannot combine an obligation with an expense or maintenance record. All targets must belong to caller and have matching currency. Payment method, when supplied, must belong to caller. Expense-target payments require a `completed`, unarchived expense. For a maintenance target, reject payment creation with `422 PAYMENT_TARGET_NOT_PAYABLE` if either `cost` or `currency` is null. This API restriction is stricter than the database's nullable FK shape and is enforced as a domain invariant.
 
 An obligation may be settled by multiple payments; each reduces outstanding balance and can transition `upcoming`/`overdue` to `partially_paid` or `paid`. Reject payment amount greater than the remaining obligation balance (`409 PAYMENT_EXCEEDS_OUTSTANDING`). Since a payment has exactly one target, partial obligation settlement is multiple payment rows each targeting the same obligation. Multiple payment rows may also target the same expense; this represents installments against that one expense. Each expense-target payment must not exceed `expense.amount - sum(existing payments targeting that expense)`; excess is `409 PAYMENT_EXCEEDS_OUTSTANDING`. The expense amount remains the recognized expense total regardless of settlement count or sum. Each maintenance-target payment must not exceed `maintenance.cost - sum(existing payments targeting that maintenance record)`; excess is `409 PAYMENT_EXCEEDS_OUTSTANDING`. Do not create another expense to represent partial settlement. An exact idempotent retry returns the same payment; same key with different request is `409 IDEMPOTENCY_CONFLICT`.
 
@@ -279,16 +287,19 @@ Expense totals are calculated from qualifying expense records only, never from p
 |---|---|---|---|
 | `POST /api/v1/documents/upload-session` | `{ "fileName":"receipt.pdf", "mimeType":"application/pdf", "sizeBytes":12345 }` | `201` `{documentId,uploadUrl,uploadHeaders,expiresAt}` | Authenticated owner only; presigned private upload, temporary URL, upload status `pending_upload`. Validate declared and actual content. |
 | `POST /api/v1/documents/{documentId}/complete` | `{ "contentHash":"<sha256>" }` | `202` document status | Verify uploaded object, ownership/key, MIME, size and SHA-256. Duplicate content detected and reported. |
-| `GET /api/v1/documents` | `status`, `from`, `to`, pagination | `200` page | Own metadata only. |
+| `GET /api/v1/documents` | `fileName` (case-insensitive substring), `status`, `from`, `to`, `archived`, pagination | `200` page | Own metadata only. |
 | `GET /api/v1/documents/{documentId}` | UUID | `200` metadata and extraction status | Never expose permanent public URL. |
 | `GET /api/v1/documents/{documentId}/download` | UUID | `200` short-lived redirect/URL response | Reauthorize owner then issue short-lived presigned download. No public bucket URLs. |
 | `POST /api/v1/documents/{documentId}/process` | Optional `{ "force": false }` | `202` job/status | Queues idempotent processing; cannot bypass ownership or retry policy. |
+| `GET /api/v1/documents/{documentId}/processing-status` | none | `200` latest job or `data: null` before queueing | Owner only. Returns `id`, `status`, `attempts`, `createdAt`, `errorCode` and `retryAt`. A permanently unreadable file reports `UNREADABLE_DOCUMENT`. |
 | `GET /api/v1/documents/{documentId}/extractions` | pagination | `200` extraction metadata/results | Owner-scoped; unconfirmed extraction is not authoritative financial data. |
 | `POST /api/v1/documents/{documentId}/extractions/{extractionId}/confirm` | Optional reviewed corrections object | `200` confirmed extraction/result | Explicit user confirmation; preserves provider/model provenance and review history. Creating/linking financial entities requires their normal APIs or explicit supported confirmation flow. |
 | `POST /api/v1/documents/{documentId}/extractions/{extractionId}/reject` | Optional `{ "reason":"..." }` | `200` rejected extraction | Does not delete source document. |
 | `POST /api/v1/documents/{documentId}/archive` | Empty | `200` archived metadata | No physical deletion implied. |
 
 Document DTO: `id,fileName,mimeType,sizeBytes,contentHash,status,createdAt,updatedAt,archivedAt,extractions[]`; do not return `objectKey` or permanent storage URLs. Upload-session response fields: `documentId,uploadUrl,uploadHeaders,expiresAt`. Extraction DTO: `id,documentId,provider,model,version,status,result,confidence,error,createdAt,confirmedAt,rejectedAt`; sensitive extracted contents are returned only to the owner. Confirm body: `{ "corrections": {} }` optional object; reject body: `{ "reason": "..." }` optional string. Process response identifies queued status/job without exposing internal worker details.
+
+For Tesseract OCR, `confidence` contains `meanWordScore` (0–100) and `scoredWords` (the count contributing to that mean). Digital text extraction and historical or unscored OCR results can return null. The score describes the original recognition pass. User review controls whether the assistant may cite the document.
 
 Allowed PRD file types are PDF, JPEG, PNG. Maximum size and MIME allowlist detail remain configurable unresolved decisions. Object storage is private. Upload status follows system design (`pending_upload`, `uploaded`, `processing`, `processed`, `needs_review`, `failed`, `cancelled`). Spring Boot owns public endpoints; it may call authenticated private FastAPI processing APIs internally. Never return internal service URLs or credentials.
 
@@ -312,6 +323,8 @@ Allowed PRD file types are PDF, JPEG, PNG. Maximum size and MIME allowlist detai
 Reminder DTO: `id,sourceType,sourceId,scheduledAt,status,channel,createdAt,updatedAt`; create fields `sourceType,sourceId,scheduledAt,channel?`, PATCH fields `scheduledAt?,enabled?`. `sourceType` is one of `bill|subscription|insurance_policy|loan_installment|warranty|maintenance|budget`. Notification DTO: `id,reminderId|null,channel,status,readAt,archivedAt,createdAt`. Notification preferences DTO is `{channels:{inApp:boolean,email:boolean},byReminderType:{bill:{inApp:boolean,email:boolean},subscription:{inApp:boolean,email:boolean},insurancePremium:{inApp:boolean,email:boolean},loanInstallment:{inApp:boolean,email:boolean},warranty:{inApp:boolean,email:boolean},maintenance:{inApp:boolean,email:boolean},budget:{inApp:boolean,email:boolean}}}`. These seven `byReminderType` keys are the complete supported MVP preference keys; no arbitrary keys are accepted. All channel fields are required on GET; PATCH accepts any subset of channel flags and/or type entries; omitted values remain unchanged. `DELETE /reminders/{id}` cancels the reminder, retaining delivery/audit history; it does not delete notifications.
 
 Channels in MVP are in-app and email when configured. Notification generation/delivery states are persisted; delivery may be asynchronous. Do not promise email delivery success synchronously.
+
+Document search dates include the full start and end dates in the account time zone. The filename filter matches literal text without regard to case.
 
 ## 19. Dashboard and Analytics APIs
 
@@ -357,6 +370,10 @@ Example response:
   "meta": {"requestId":"req_123"}
 }
 ```
+
+New document citations include the confirmed extraction ID (`extractionId`), its zero-based Unicode character offset (`startOffset`), and the quoted text (`excerpt`). Reopening a conversation returns the original passage. Legacy citations remain readable without a recorded passage. Archiving a document excludes it from new answers.
+
+Conversation detail includes `messageSummary.messageCount` and `messageSummary.lastMessageAt` (null for an empty conversation). Archived conversations retain their messages and citations and reject new messages.
 
 Citation references are rechecked for caller ownership before response. Insufficient evidence is stated; generated suggestions never create or change records without explicit user action through normal APIs. Streaming strategy, retention, model/provider, and configurable usage limits remain unresolved.
 

@@ -1,0 +1,7 @@
+.git
+.env*
+tmp
+**/node_modules
+**/dist
+**/target
+**/__pycache__

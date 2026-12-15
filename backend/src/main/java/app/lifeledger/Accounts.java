@@ -101,9 +101,10 @@ class Accounts {
         if(z.timezone()==null||!ZoneId.getAvailableZoneIds().contains(z.timezone()))throw invalid("Choose an IANA timezone.");
         db.update("update users set timezone=?,updated_at=now() where id=?",z.timezone(),owner());return prefs();
     }
-    @GetMapping("/auth/sessions") Object sessions(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){
-        if(page<0||size<1||size>100)throw invalid("Invalid page.");
-        var rows=db.queryForList("select id,created_at as \"createdAt\",last_used_at as \"lastUsedAt\",expires_at as \"expiresAt\",revoked_at as \"revokedAt\",id=? as current from auth_sessions where owner_user_id=? order by created_at desc,id limit ? offset ?",UUID.fromString(jwt.getClaimAsString("sid")),owner(),size,(long)page*size);
+    @GetMapping("/auth/sessions") Object sessions(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam org.springframework.util.MultiValueMap<String,String> query){
+        ListQuery.validate(query,page,size);
+        String ordering=ListQuery.order(query.get("sort"),"created_at desc","createdAt","lastUsedAt","expiresAt");
+        var rows=db.queryForList("select id,created_at as \"createdAt\",last_used_at as \"lastUsedAt\",expires_at as \"expiresAt\",revoked_at as \"revokedAt\",id=? as current from auth_sessions where owner_user_id=? order by "+ordering+" limit ? offset ?",UUID.fromString(jwt.getClaimAsString("sid")),owner(),size,(long)page*size);
         return Records.page(rows,page,size,db.queryForObject("select count(*) from auth_sessions where owner_user_id=?",Long.class,owner()));
     }
     @DeleteMapping("/auth/sessions/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)

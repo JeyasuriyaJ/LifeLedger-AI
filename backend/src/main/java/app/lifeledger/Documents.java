@@ -61,7 +61,20 @@ class Documents {
         services.storage.putObject(PutObjectRequest.builder().bucket(services.bucket).key(key(user,id,false)).contentType(mime(b)).build(),RequestBody.fromBytes(b));
         if(services.workerReady())queue(user,id);return data(records.get(DOCUMENTS,user,id,false));
     }
-    UUID queue(UUID user,UUID id){return db.queryForObject("insert into extraction_jobs(owner_user_id,document_id) values(?,?) on conflict(document_id) where status in ('queued','processing') do update set document_id=excluded.document_id returning id",UUID.class,user,id);}
+    UUID queue(UUID user,UUID id){
+        db.update("update documents set status='processing',updated_at=now() where id=? and owner_user_id=?",id,user);
+        return db.queryForObject("insert into extraction_jobs(owner_user_id,document_id) values(?,?) on conflict(document_id) where status in ('queued','processing') do update set document_id=excluded.document_id returning id",UUID.class,user,id);}
+    @GetMapping("/{id}/processing-status") Object processingStatus(@PathVariable UUID id){
+        UUID user=owner();
+        records.get(DOCUMENTS,user,id,false);
+        var rows=db.queryForList("""
+            select id,status,attempts,last_error_code as "errorCode",created_at as "createdAt",
+                case when status='queued' and attempts>0 then available_at end as "retryAt"
+            from extraction_jobs where owner_user_id=? and document_id=?
+            order by created_at desc,id desc limit 1
+            """,user,id);
+        return Collections.singletonMap("data",rows.isEmpty()?null:rows.getFirst());
+    }
     @GetMapping("/{id}/download") Object download(@PathVariable UUID id){
         services.requireStorage();var d=records.get(DOCUMENTS,owner(),id,false);if(d.get("contentHash")==null)throw conflict("CONFLICT","Upload incomplete.");
         var req=GetObjectRequest.builder().bucket(services.bucket).key(key(owner(),id,false)).responseContentDisposition("attachment").build();
@@ -83,20 +96,23 @@ class Documents {
         if(jobs.isEmpty())return;var job=jobs.getFirst();UUID user=(UUID)job.get("owner_user_id"),id=(UUID)job.get("document_id");
         try{
             JsonNode extraction=services.call("/internal/extract",MediaType.parseMediaType(job.get("mime_type").toString()),bytes(user,id,false));
-            db.update("insert into document_extractions(owner_user_id,document_id,provider,model,version,status,result) values(?,?,?,?,?,'needs_review',?::jsonb)",user,id,extraction.path("provider").asText(),extraction.path("model").asText(),extraction.path("version").asText(),extraction.path("result").toString());
-            db.update("update documents set status='needs_review',updated_at=now() where id=?",id);db.update("update extraction_jobs set status='complete' where id=?",job.get("id"));
+            JsonNode confidence=extraction.get("confidence");
+            db.update("insert into document_extractions(owner_user_id,document_id,provider,model,version,status,result,confidence) values(?,?,?,?,?,'needs_review',?::jsonb,?::jsonb)",user,id,extraction.path("provider").asText(),extraction.path("model").asText(),extraction.path("version").asText(),extraction.path("result").toString(),confidence==null||confidence.isNull()?null:confidence.toString());
+            db.update("update documents set status='needs_review',updated_at=now() where id=?",id);db.update("update extraction_jobs set status='complete',attempts=attempts+1,last_error_code=null where id=?",job.get("id"));
         }catch(Failure e){
-            boolean retry=((Number)job.get("attempts")).intValue()<2;
-            db.update("update extraction_jobs set attempts=attempts+1,status=?,available_at=now()+interval '10 seconds' where id=?",retry?"queued":"failed",job.get("id"));
+            boolean retry=e.status>=500&&((Number)job.get("attempts")).intValue()<2;
+            db.update("update extraction_jobs set attempts=attempts+1,status=?,last_error_code=?,available_at=now()+interval '10 seconds' where id=?",retry?"queued":"failed",e.code,job.get("id"));
             if(!retry)db.update("update documents set status='failed',updated_at=now() where id=?",id);
         }
     }
     Map<String,Object> extraction(java.sql.ResultSet rs) throws java.sql.SQLException{
         var out=new LinkedHashMap<String,Object>();for(String k:List.of("id","documentId","provider","model","version","status","result","corrections","confidence","error","createdAt","confirmedAt","rejectedAt"))out.put(k,records.decode(rs,Catalog.column(k)));return out;
     }
-    @GetMapping("/{id}/extractions") Object extracts(@PathVariable UUID id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){
-        records.get(DOCUMENTS,owner(),id,false);if(page<0||size<1||size>100)throw invalid("Invalid page.");
-        return Records.page(db.query("select * from document_extractions where owner_user_id=? and document_id=? order by created_at desc,id limit ? offset ?",(rs,i)->extraction(rs),owner(),id,size,(long)page*size),page,size,db.queryForObject("select count(*) from document_extractions where owner_user_id=? and document_id=?",Long.class,owner(),id));
+    @GetMapping("/{id}/extractions") Object extracts(@PathVariable UUID id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam org.springframework.util.MultiValueMap<String,String> query){
+        ListQuery.validate(query,page,size);
+        String ordering=ListQuery.order(query.get("sort"),"created_at desc","createdAt","status");
+        records.get(DOCUMENTS,owner(),id,false);
+        return Records.page(db.query("select * from document_extractions where owner_user_id=? and document_id=? order by "+ordering+" limit ? offset ?",(rs,i)->extraction(rs),owner(),id,size,(long)page*size),page,size,db.queryForObject("select count(*) from document_extractions where owner_user_id=? and document_id=?",Long.class,owner(),id));
     }
     @PostMapping("/{id}/extractions/{ex}/confirm") @Transactional Object confirm(@PathVariable UUID id,@PathVariable UUID ex,@org.springframework.web.bind.annotation.RequestBody(required=false) Review r){
         JsonNode corrections=r==null?null:r.corrections();if(corrections!=null&&(!corrections.isObject()||corrections.toString().length()>64000))throw invalid("Invalid corrections.");
@@ -109,6 +125,11 @@ class Documents {
         if(rows.isEmpty())throw missing();if(!"needs_review".equals(rows.getFirst().get("status")))throw conflict("CONFLICT","Extraction already reviewed.");
         db.update("update document_extractions set status=?,corrections=?::jsonb,"+(accept?"confirmed_at":"rejected_at")+"=now(),updated_at=now() where id=?",accept?"confirmed":"rejected",corrections==null?null:corrections.toString(),ex);
         db.update("update documents set status='processed',updated_at=now() where id=?",id);
+        if(accept)db.update("""
+            insert into document_passages(owner_user_id,extraction_id,start_offset,excerpt)
+            select e.owner_user_id,e.id,p.start_offset,p.excerpt from document_extractions e
+            cross join lateral reviewed_passages(e.result,e.corrections) p where e.id=? and e.owner_user_id=?
+            """,ex,owner());
         audit.record(owner(),accept?"confirm_extraction":"reject_extraction","document_extractions",ex);
         return data(db.query("select * from document_extractions where id=?",(rs,i)->extraction(rs),ex).getFirst());
     }

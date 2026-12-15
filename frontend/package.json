@@ -8,16 +8,17 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "postal-mime": "4.2.1",
     "react": "19.2.1",
     "react-dom": "19.2.1"
   },
   "devDependencies": {
     "@types/react": "19.2.5",
     "@types/react-dom": "19.2.3",
-    "typescript": "5.9.3",
-    "vite": "6.4.1",
-    "tailwindcss": "3.4.17",
     "autoprefixer": "10.4.21",
-    "postcss": "8.5.6"
+    "postcss": "8.5.6",
+    "tailwindcss": "3.4.17",
+    "typescript": "5.9.3",
+    "vite": "6.4.1"
   }
 }

@@ -18,11 +18,14 @@ class Schedule {
         if(!r.isObject()||!Set.of("weekly","monthly","yearly","custom").contains(r.path("frequency").asText())||!r.path("interval").isInt()||r.path("interval").intValue()<1||r.path("interval").intValue()>1000||!ZoneId.getAvailableZoneIds().contains(r.path("timeZone").asText()))throw invalid("Invalid recurrence frequency, interval, or timezone.");
         var keys=new HashSet<>(Set.of("frequency","interval","timeZone"));
         if(kind.equals("recurrence")){
-            keys.addAll(List.of("dayOfMonth","monthOfYear"));
+            String frequency=r.path("frequency").asText();
+            if(Set.of("monthly","yearly").contains(frequency))keys.add("dayOfMonth");
+            if(frequency.equals("yearly"))keys.add("monthOfYear");
             if(r.path("frequency").asText().equals("custom"))throw invalid("Custom bill recurrence is awaiting a defined schedule rule.");
             if(r.has("dayOfMonth")&&(!r.get("dayOfMonth").isInt()||r.get("dayOfMonth").intValue()<1||r.get("dayOfMonth").intValue()>31))throw invalid("Invalid day of month.");
             if(r.has("monthOfYear")&&(!r.get("monthOfYear").isInt()||r.get("monthOfYear").intValue()<1||r.get("monthOfYear").intValue()>12))throw invalid("Invalid month.");
         }else{
+            // Insurance custom intervals are expressed in calendar days (API section 13).
             keys.addAll(List.of("amount","currency","nextDueDate"));
             for(String k:List.of("amount","currency","nextDueDate"))if(!r.hasNonNull(k))throw invalid("Missing premium "+k);else Catalog.INSURANCE.value(k,r.get(k));
         }
@@ -41,8 +44,10 @@ class Schedule {
         // One-time sources keep their due date. A stable occurrence key makes repeated scans safe.
         db.update("""
             insert into obligations(owner_user_id,bill_id,source_type,due_date,recurrence_key,amount_due,currency)
-            select owner_user_id,id,'bill',next_due_date,next_due_date,amount,currency from bills
-            where active and archived_at is null and recurrence is null and next_due_date is not null on conflict do nothing
+            select owner_user_id,id,'bill',next_due_date,next_due_date,amount,currency from bills b
+            where active and archived_at is null and recurrence is null and next_due_date is not null
+                and not exists(select from obligations o where o.bill_id=b.id and o.owner_user_id=b.owner_user_id)
+            for update of b skip locked on conflict do nothing
             """);
         var bills=db.queryForList("""
             select b.*,timezone from bills b join users u on u.id=b.owner_user_id

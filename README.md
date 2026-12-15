@@ -6,30 +6,33 @@ LifeLedger AI is a personal finance and record-management application. It brings
 
 ## Start LifeLedger on Windows
 
-**Checkout requirement.** These steps apply to the local Docker-enabled project. The GitHub documentation update describes that version. A fresh clone currently requires the pending Compose configuration, container build files, and application updates before it can reproduce the demo.
+The repository includes the Compose configuration and container build files. A fresh installation starts with an empty ledger. Local credentials, demo accounts, uploaded documents and database volumes stay on the original machine.
 
 LifeLedger helps you track what you owe, what you have paid, and the document behind each entry. React serves the screens, Spring Boot manages accounts and ledger records, PostgreSQL stores the data, RustFS keeps original documents, and a Python worker extracts text and finds evidence for chat answers.
 
 1. Open Docker Desktop and wait for the Linux engine to start. Open PowerShell in the project folder that contains `compose.yaml`. On the development PC, run `cd D:\Projects\LifeLedger-AI`.
-2. Keep your existing `.env`. On a fresh installation only, run the following once in that folder to create local credentials.
+2. Keep your existing `.env`. On a fresh installation only, run the following once in that folder to create local credentials. This command refuses to overwrite settings.
 
    ```powershell
-   if (Test-Path .env) { throw 'Use the existing .env file.' }
-   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-   try {
-       $settings = foreach ($name in 'DATABASE_PASSWORD','S3_ACCESS_KEY','S3_SECRET_KEY','INTERNAL_TOKEN','JWT_SECRET') {
-           $bytes = New-Object byte[] 32
-           $rng.GetBytes($bytes)
-           "$name=$([Convert]::ToBase64String($bytes))"
-       }
-       $settings | Out-File .env -Encoding ascii -NoClobber
-   } finally { $rng.Dispose() }
+   .\scripts\Start-LifeLedger.ps1 -Initialize
    ```
 
-3. Run `docker compose up --build -d` on first use or after source changes. On subsequent starts, run `docker compose up -d`. Compose starts the frontend, API, database, storage and worker together.
+3. On a fresh installation, run `docker compose up --build -d`. Compose creates the frontend, API, database, storage and worker together. On an existing installation, rebuilding the API can apply database migrations. Back up and review the upgrade first.
 4. Open [LifeLedger](http://localhost:5173), choose **Create account**, then sign in. To check startup, open the [API health endpoint](http://localhost:5173/api/v1/health) and look for `up`.
 5. Try **Documents → Upload document** with a receipt or utility bill. Confirm the extracted text, choose **Draft purchase** or **Draft bill**, review the values and save. Open **Assistant** to ask about the document and follow its citation.
-6. When finished, run `docker compose down`. The named volumes keep accounts, ledger records and original documents for the next start.
+6. When finished, run `docker compose stop`. The next time, open Docker Desktop and run `.\scripts\Start-LifeLedger.ps1` from the project folder. This starts the existing containers and prints the URL once the checks pass. To check without starting anything, use `.\scripts\Start-LifeLedger.ps1 -CheckOnly`. If you used `docker compose down`, recreate the containers with `docker compose up -d`. Never use `down -v` to stop an installation with data you want to keep.
+
+### Review multiple receipts
+
+Choose up to ten PDF, PNG or JPEG files under **Documents** and select **Upload document**. Stay on the page while uploads run. The import list shows failures separately and opens the existing document for a duplicate. Leaving the page stops the queue after any in-flight work. Use **Start review** or **Review** to open a file. Once you confirm or reject its text, **Review next** opens another pending document in the current library or search results.
+
+When supported tables list separate shipping charges, tax or discounts, the app checks the line items and adjustments against the invoice total. If they reconcile, it shows one combined expense draft with the breakdown. Check each suggestion against your original. No payment is recorded automatically.
+
+### Import a receipt from email
+
+1. Save a message containing a receipt as an `.eml` file. Open **Documents → Import from a saved email** and select the file (up to 20 MB).
+2. Choose **Upload** next to the attachment you want. The browser parses the message locally, ignores inline logos and offers PDF, PNG and JPEG attachments. Only the selected attachment goes to document storage. The app does not monitor your mailbox.
+3. Check the extracted content before confirming it. For a supported multi-item table, LifeLedger offers individual drafts when the printed line totals reconcile to the invoice total. Choose the correct date if two interpretations are possible. Each draft still requires a separate save.
 
 If PowerShell reports a missing Docker engine pipe, start Docker Desktop and run `docker info` before retrying. If the page opens before the API is ready, run `docker compose ps -a` and `docker compose logs --tail 50 api`. The one-time storage initialization container normally exits with code 0.
 
@@ -184,7 +187,54 @@ Use a new output filename for each backup. Set `BACKUP_PRIVATE_SCRATCH` to an ex
 
 The backup captures one database snapshot and checks every completed original against its recorded SHA-256 digest. In-flight upload sessions may need a fresh upload. Recovery creates a uniquely named database and private bucket, verifies restored object bytes, and prints both names. The running application keeps using its original database and bucket. If the restore fails after provisioning, the printed destinations identify the partial recovery for inspection. Keep application secrets separately for recovery. Scheduling, off-machine backup storage, and a production cutover are separate operational steps.
 
+### Optional local Ollama assistant
+
+The default Compose setup uses local evidence matching. To enable local ranking, set these values once in the project `.env` file.
+
+```dotenv
+COMPOSE_PROFILES=ollama
+AI_PROVIDER=ollama
+AI_MODEL=qwen2.5:0.5b
+```
+
+With LifeLedger already running, use PowerShell in the project folder.
+
+```powershell
+docker compose up -d ollama
+docker compose exec ollama ollama pull qwen2.5:0.5b
+docker compose up -d --no-deps --build worker
+docker compose exec ollama ollama list
+```
+
+After setup, use the usual `docker compose up -d`. The model persists in the `ollama_models` volume. Ollama has no published host port. It runs on CPU with a 2 GB container memory limit, four CPUs and one request at a time. The first question may take longer while weights load.
+
+In Assistant, ask about a saved record using its name and a term such as **warranty**. The worker matches terms first and sends up to four short passages to Ollama for ranking. Answers quote the evidence and keep alternative matches visible. Missing terms can prevent a match. No GPT key is needed.
+
+To enable **Find related records** with local embeddings, add `EMBEDDING_MODEL=all-minilm:22m` to the same `.env` and run the following once with Ollama running.
+
+```powershell
+docker compose exec ollama ollama pull all-minilm:22m
+docker compose up -d --no-deps --build worker web
+python scripts/check_related_search.py
+```
+
+Try **home internet payment** to look for a broadband invoice. Related search ranks up to 20 candidate passages from your account, shows up to three possible matches and never writes vectors to disk. Confirm details in the linked sources. With no embedding model configured, this button falls back to matching terms. **Ask assistant** continues to require matching evidence for a direct answer.
+
+To return to the lighter mode, stop Ollama with `docker compose stop ollama`, remove the Ollama profile and model settings including `EMBEDDING_MODEL`, then run `docker compose up -d --no-deps worker`. Keep the model volume for later.
+
+With Ollama running, use `python scripts/check_local_ranking.py` from the project folder to compare local matching and model ranking on the same synthetic questions. This does not read account records. It checks which records were cited, not which record ranked first.
+
 ### Build and test
+
+Browser checks use the local Vite build in `frontend/dist`. Rebuild it after editing frontend sources with `npm --prefix frontend run build`. Rebuilding the Docker web image alone leaves the local preview unchanged. The browser suite checks for missing or stale output before starting its API.
+
+For a repeatable local API check, build the backend with Java 21 and Maven first. Install PostgreSQL 17 command-line tools and Python 3.11. From the repository root run the following in PowerShell.
+
+```powershell
+python scripts/run_acceptance.py --pg-bin "C:\Program Files\PostgreSQL\17\bin"
+```
+
+The launcher creates a temporary PostgreSQL cluster on loopback, generates fixture credentials, runs Flyway and the HTTP tests, then stops and removes the cluster. The default run skips document-dependent checks. Add `--documents` after the PostgreSQL path to include them once the Python worker and Moto dependencies below are installed. To run one browser case, build the frontend, install Playwright and Chrome, then append `browser_acceptance.BrowserLedger.test_edit_inactive_expense_references` to the command. The launcher selects a free API port. Browser preview uses port 18187. On systems with PostgreSQL server tools on PATH, omit `--pg-bin` and its value. Run as a regular user that can initialize a PostgreSQL cluster.
 
 - In `frontend/`, run `npm.cmd ci` then `npm.cmd run build` for TypeScript and the production bundle.
 - From the root, run `node --test frontend/test-money.mjs frontend/test-auth.mjs` with Node 24 for exact monetary formatting and logout regressions.
@@ -199,7 +249,13 @@ Deployment packaging, staging verification, and the complete browser experience 
 
 ## API documentation reference
 
-The planned browser-facing REST API is versioned under `/api/v1` and served by Spring Boot. The contract covers authentication, financial records, documents, notifications, analytics, and the AI assistant. It defines request and response formats, pagination, domain errors, and idempotency for payment creation. See the [API specification](docs/API_SPECIFICATION.md).
+In the current source build, Overview includes spending by category, monthly activity by currency, a selectable deadline horizon, and recent documents. Expenses and Income support server-side filters and paging. In Documents, use **Find documents** to search your library, edit extracted text directly, then confirm it. Expand **Cited passage** in chat to inspect the reviewed text behind an answer. Preferences lists active sessions and supports revocation.
+
+The Payments screen identifies the obligation, expense or maintenance record behind each payment. In a bill, expense, maintenance or warranty form, expand **Linked documents** to select uploaded sources. The assistant supports optional conversation titles and read-only archived chat history.
+
+Authenticated API mutations default to 120 requests per account per minute. Within that budget, document upload/processing requests default to 30 and assistant questions to 20. Configure `RATE_LIMIT_WRITES_PER_MINUTE`, `RATE_LIMIT_DOCUMENTS_PER_MINUTE` and `RATE_LIMIT_QUESTIONS_PER_MINUTE` with positive integers. A limited response includes HTTP 429 and `Retry-After` in seconds. Counters are local to each API process.
+
+The browser-facing REST API is versioned under `/api/v1` and served by Spring Boot. The contract covers authentication, financial records, documents, notifications, analytics, and the AI assistant. It defines request and response formats, pagination, domain errors, and idempotency for payment creation. See the [API specification](docs/API_SPECIFICATION.md).
 
 ## Security and privacy
 
@@ -229,7 +285,7 @@ Planned automated coverage follows the PRD acceptance criteria and definition of
 - Verify upload validation, asynchronous extraction and review, and reminder deduplication and delivery state.
 - Test Flyway migrations and validate persistence mappings against a migrated database. Exercise core flows end to end in staging and test backup restoration.
 
-The proposed CI workflow includes compilation, automated tests, dependency checks, and Docker builds. Test frameworks and execution commands are **To be configured during implementation.**
+The [GitHub Actions workflow](.github/workflows/checks.yml) builds the React client, runs its Node tests, runs Maven verification on Java 21, and runs the Python worker tests. The backend job also runs HTTP acceptance with a fresh PostgreSQL 17 service and local document fixtures. CI also rehearses the V7 upgrade on a fresh database. Browser checks use the separate fixture described above. Set `TEST_WITH_OCR=1` for the scanned-document browser test with local Tesseract, or also set `TEST_OCR_IMAGE=lifeledger-ai-worker` to launch a disposable copy of the locally built OCR image. The workflow also defines separate builds for the three application images and GitHub dependency review on pull requests. A hosted run remains outstanding.
 
 ## Contribution guidelines
 
