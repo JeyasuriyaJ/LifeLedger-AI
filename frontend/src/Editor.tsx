@@ -9,6 +9,7 @@ import {possibleDates} from './documentDrafts'
 export type EditorState={section:string,row?:Row,target?:Row,targetKey?:string,assetId?:string,draft?:DocumentDraft,action?:'archive'|'cancel-reminder',reminderSource?:{sourceType:string,sourceId:string}}
 export function Editor({editor,user,currency,pendingPayments,onSave,onClose}:{editor:EditorState,user:Row,currency:string,pendingPayments:PendingPayments,onSave:(created?:Row)=>void,onClose:()=>void}){
   const {section,row,target,targetKey,draft,action}=editor
+  const [frequency,setFrequency]=useState(row?.premiumSchedule?.frequency??'None')
   const operationId=target && targetKey ? targetKey+":"+target.id : ""
   const [pending,setPending]=useState(()=>pendingPayments.get(operationId))
   const fields:Field[]=action?[]:target?[{name:'amount',label:'Payment amount',type:'money'},{name:'paymentDate',label:'Payment date',type:'date'},{name:'paymentMethodId',label:'Payment method',type:'method',optional:true}]:
@@ -104,10 +105,12 @@ export function Editor({editor,user,currency,pendingPayments,onSave,onClose}:{ed
           if(premiumFrequency!=='None'){
             if(!premiumAmount||!premiumCurrency||!premiumDueDate)throw new Error('Enter an amount, currency, and due date for the premium.')
             const existing=row?.premiumSchedule
-            const unchanged=existing?.frequency===premiumFrequency&&existing.amount===premiumAmount&&existing.currency===premiumCurrency&&existing.nextDueDate===premiumDueDate
-            if(!unchanged)values.premiumSchedule={frequency:premiumFrequency,amount:premiumAmount,currency:premiumCurrency,nextDueDate:premiumDueDate,interval:existing?.interval??1,timeZone:existing?.timeZone??user.timezone}
+            const interval=premiumFrequency==='custom'?Number(values.premiumDays):existing?.frequency===premiumFrequency?existing.interval:1
+            if(!Number.isInteger(interval)||interval<1||interval>1000)throw new Error('Enter a whole number of days from 1 to 1,000.')
+            const unchanged=existing?.interval===interval&&existing?.frequency===premiumFrequency&&existing.amount===premiumAmount&&existing.currency===premiumCurrency&&existing.nextDueDate===premiumDueDate
+            if(!unchanged)values.premiumSchedule={frequency:premiumFrequency,amount:premiumAmount,currency:premiumCurrency,nextDueDate:premiumDueDate,interval,timeZone:existing?.timeZone??user.timezone}
           }else if(row?.premiumSchedule)values.premiumSchedule=null
-          for(const key of ['coverageDescription','premiumFrequency','premiumAmount','premiumCurrency','premiumDueDate'])delete values[key]
+          for(const key of ['premiumDays','coverageDescription','premiumFrequency','premiumAmount','premiumCurrency','premiumDueDate'])delete values[key]
         }
         if(section==='categories'&&!row)values.type='expense'
         let path='/'+section+(row?'/'+row.id:'')
@@ -166,7 +169,13 @@ export function Editor({editor,user,currency,pendingPayments,onSave,onClose}:{ed
       onSave()
     }catch(e){setError((e as Error).message);if(e instanceof ApiError)setInvalidField(e.field)}finally{setBusy(false)}
   }
-  const editorFields=fields.filter(f=>!(row&&section==='subscriptions'&&['amount','currency'].includes(f.name))&&!(section==='warranties'&&f.name==='assetId')&&!(row&&section==='bills'&&f.name==='frequency')&&!(row&&section==='expenses'&&f.name==='status'&&row.status!=='pending')&&(f.name!=='active'||Boolean(row)))
+  const visibleFields:Field[]=fields.flatMap(f=>{
+    if(f.name!=='premiumFrequency')return [f]
+    const choices=user.supportsCustomPremiumDays||row?.premiumSchedule?.frequency==='custom'?[...f.options!,'custom']:f.options
+    const days:Field={name:'premiumDays',label:'Repeat every (days)'}
+    return frequency==='custom'?[{...f,options:choices},days]:[{...f,options:choices}]
+  })
+  const editorFields=visibleFields.filter(f=>!(row&&section==='subscriptions'&&['amount','currency'].includes(f.name))&&!(section==='warranties'&&f.name==='assetId')&&!(row&&section==='bills'&&f.name==='frequency')&&!(row&&section==='expenses'&&f.name==='status'&&row.status!=='pending')&&(f.name!=='active'||Boolean(row)))
   const today=dayIn(user.timezone),nextMonth=new Date(today.slice(0,7)+'-01T12:00:00Z');nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1)
   const title=action==='archive'?'Archive '+singular[section]:action==='cancel-reminder'?'Cancel reminder':draft?(section==='bills'?'Review bill draft':'Review purchase draft'):target?'Record payment':section==='new-installment'?'Add installment':section==='subscription-price'?'Change subscription price':
     section==='subscription-cancel'?'Cancel subscription':section==='new-reminder'?'Schedule reminder':(row?'Edit ':'New ')+singular[section]
@@ -192,11 +201,12 @@ export function Editor({editor,user,currency,pendingPayments,onSave,onClose}:{ed
     <fieldset key={pending?.key??"new"} disabled={Boolean(pending)||busy} className="editor-fields">
     {editorFields.map(f=>{
       const premiumKeys:Record<string,string>={premiumFrequency:'frequency',premiumAmount:'amount',premiumCurrency:'currency',premiumDueDate:'nextDueDate'}
-      const initial=f.name==='coverageDescription'?row?.coverage?.description??'':premiumKeys[f.name]?row?.premiumSchedule?.[premiumKeys[f.name]]??'':f.name==='active'?(row?.active===false?'Inactive':'Active'):pending?.payload[f.name]??draft?.values[f.name]??(section==='subscription-price'&&f.name==='amount'?row?.currentPrice?.amount:row?.[f.name])??(f.name==='frequency'?row?.recurrence?.frequency??'Once':f.name==='periodStart'?today.slice(0,7)+'-01':f.name==='periodEnd'?nextMonth.toISOString().slice(0,10):f.type==='date'&&!f.optional?today:f.type==='currency'&&!f.optional?currency:'')
+      const initial=f.name==='effectiveDate'&&row?.cancelOn?row.cancelOn:f.name==='coverageDescription'?row?.coverage?.description??'':premiumKeys[f.name]?row?.premiumSchedule?.[premiumKeys[f.name]]??'':f.name==='active'?(row?.active===false?'Inactive':'Active'):pending?.payload[f.name]??draft?.values[f.name]??(section==='subscription-price'&&f.name==='amount'?row?.currentPrice?.amount:row?.[f.name])??(f.name==='frequency'?row?.recurrence?.frequency??'Once':f.name==='periodStart'?today.slice(0,7)+'-01':f.name==='periodEnd'?nextMonth.toISOString().slice(0,10):f.type==='date'&&!f.optional?today:f.type==='currency'&&!f.optional?currency:'')
       const options=row&&section==='expenses'&&f.name==='status'?['pending','completed','cancelled']:f.options
       return <label key={f.name} className={f.type==='lines'||f.name==='description'?'full-field':''}><span>{f.label}{f.optional&&<small>optional</small>}</span>
       {f.type==='datetime-local'?<input type="datetime-local" name={f.name} required defaultValue={initial?localMinute(Date.parse(initial),user.timezone):''}/>:
-       options?<select name={f.name} defaultValue={initial||options[0]}>{options.map(v=><option key={v} value={v}>{v==='in_app'?'In app':v==='email'?'Email':v}</option>)}</select>:
+       f.name==='premiumDays'?<input type="number" required min={1} max={1000} step={1} name={f.name} defaultValue={row?.premiumSchedule?.frequency==='custom'?row.premiumSchedule.interval:''}/>:
+       options?<select onChange={f.name==='premiumFrequency'?e=>setFrequency(e.target.value):undefined} name={f.name} defaultValue={initial||options[0]}>{options.map(v=><option key={v} value={v}>{v==='custom'?'Custom (days)':v==='in_app'?'In app':v==='email'?'Email':v}</option>)}</select>:
        f.type==='category'||f.type==='asset'||f.type==='method'?<select key={refs[f.type]?'loaded':'initial'} name={f.name} required={!f.optional} defaultValue={initial}><option value="">{f.type==='method'&&!refs.method?'Loading payment methods...':f.optional?'None':'Choose one'}</option>{initial&&!refs[f.type]?.some(record=>record.id===initial)&&<option value={initial}>Previously selected {f.label.toLowerCase()}</option>}{(refs[f.type]??[]).map(r=><option key={r.id} value={r.id}>{r.name}{r.active===false?' (inactive)':''}</option>)}</select>:
        f.type==='lines'?<textarea name={f.name} rows={3} defaultValue={(row?.[f.name]??[]).join('\n')}/>:<input name={f.name} type={f.type==='date'?'date':'text'} inputMode={f.type==='money'?'decimal':undefined} required={!f.optional} pattern={f.type==='money'?'[0-9]+(\\.[0-9]{1,4})?':f.type==='currency'?'[A-Z]{3}':undefined} maxLength={f.type==='currency'?3:undefined} defaultValue={initial}/>}</label>
     })}

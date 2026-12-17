@@ -128,7 +128,7 @@ class BrowserLedger(ApiFixture):
             self.register(page)
             self.section(page, "Documents")
             text = ("Supplier: Office Market\nInvoice date: 03/04/2026\nItem description\nQty\nRate\nAmount\n"
-                    "Desk light\n2\n150.00\n300.00\nMouse\n1\n450.50\n450.50\nInvoice total: INR 750.50")
+                    "Desk light\n2\n150.00\n300.00\nMouse\n1\n450.50\n450.50\nTotal including tax:\nINR 750.50")
             page.get_by_label("PDF or image").set_input_files({
                 "name":"Office.pdf","mimeType":"application/pdf","buffer":pdf(text)})
             page.get_by_role("button",name="Upload document").click()
@@ -193,13 +193,15 @@ class BrowserLedger(ApiFixture):
             self.register(page)
             self.section(page,"Documents")
             text=("Vendor: Willow\nItem | Qty | Amount\nSoap | 2 | 80\nTowel | 1 | 120.50\n"
-                  "Subtotal: 200.50\nShipping: INR 35\nGST: 15.25\nCoupon: -10\nGrand total: INR 240.75")
+                  "Blue edition | |\nSubtotal: 200.50\nShipping: INR 35\nDelivery: 0.00\n"
+                  "GST: 15.25\nCoupon: -10\nGrand total: INR 240.75")
             page.get_by_label("PDF or image").set_input_files(dict(name="Shop.pdf",
                 mimeType="application/pdf",buffer=pdf(text)))
             page.get_by_role("button",name="Upload document").click()
             items=page.locator(".invoice-review article")
             expect(items).to_have_count(1,timeout=30000)
             expect(items.locator("dd")).to_have_text(["₹80.00","₹120.50","₹35.00","₹15.25","-₹10.00"])
+            expect(items).to_contain_text("Towel Blue edition")
             self.fits(page)
             page.get_by_role("button",name="Confirm extraction").click()
             items.get_by_role("button",name="Review expense").click()
@@ -257,7 +259,7 @@ class BrowserLedger(ApiFixture):
         purchase.get_by_role("button", name="Open source document").click()
         expect(page.get_by_role("heading", name="Appliance receipt.pdf")).to_be_visible()
 
-        upload("Utility statement.pdf", "Utility: Quartz Power\nDue date: 2026-12-25\nAmount due: INR 3000.00")
+        upload("Utility statement.pdf", "Utility: Quartz Power\nDue date: 2026-12-25\nInvoice value: INR 5000.00\nNet amount payable:\nINR 3000.00")
         page.get_by_role("button", name="Draft bill").click()
         expect(draft.get_by_label("Bill provider")).to_have_value("Quartz Power")
         expect(draft.get_by_label("Due date")).to_have_value("2026-12-25")
@@ -322,6 +324,21 @@ class BrowserLedger(ApiFixture):
         dialog.get_by_role("button", name="Save").click()
         insurer = page.get_by_role("listitem").filter(has_text="Quartz Cover")
         expect(insurer).to_contain_text("Next premium")
+        insurer.get_by_role("button", name="Edit policy").click()
+        frequency = dialog.get_by_label("Premium frequency")
+        frequency.select_option("custom")
+        days = dialog.get_by_label("Repeat every (days)")
+        days.fill("1001")
+        dialog.get_by_role("button", name="Save").click()
+        expect(days).to_be_visible()
+        days.fill("45")
+        dialog.get_by_role("button", name="Save").click()
+        expect(insurer).to_contain_text("Every 45 days")
+        insurer.get_by_role("button", name="Edit policy").click()
+        expect(days).to_have_value("45")
+        days.fill("30")
+        dialog.get_by_role("button", name="Save").click()
+        expect(insurer).to_contain_text("Every 30 days")
         self.section(page, "Obligations")
         expect(page.get_by_role("listitem").filter(has_text="Quartz Cover")).to_contain_text("80.00 outstanding", timeout=15000)
         self.section(page, "Insurance")
@@ -620,6 +637,17 @@ class BrowserLedger(ApiFixture):
             self.assertEqual(len(rows),1)
             self.assertEqual(rows[0]["status"],"pending")
             self.assertEqual(len(rows[0]["documentIds"]),1)
+            conv=request("POST","/ai/conversations",{},token,expected=201)["data"]["id"]
+            chat=f"/ai/conversations/{conv}/messages"
+            # Never log the original invoice text or assistant response on failure.
+            answer=request("POST",chat,{"content":"What is my UE300 warranty?"},token)["data"]
+            self.assertTrue(bool(answer["citations"]), "Expected marketplace warranty citation")
+            citation=answer["citations"][0]
+            self.assertEqual(citation["type"],"document")
+            self.assertEqual(citation["id"],rows[0]["documentIds"][0])
+            self.assertTrue("1 year warranty" in answer["answer"].lower(), "Missing printed coverage")
+            unknown=request("POST",chat,{"content":"What is my UE99999 warranty?"},token)["data"]
+            self.assertEqual(len(unknown["citations"]),0)
             page.get_by_role("button",name="Open source document").click()
             expect(entries).to_have_count(5)
             entries.first.get_by_role("button",name="Review expense").click()
@@ -1074,6 +1102,15 @@ class BrowserLedger(ApiFixture):
                     expect(history).to_contain_text("35.00")
                     expect(history).to_contain_text("25.00")
                     open_form("Cancel subscription")
+                    cancel_date = dialog.get_by_label("Cancellation date")
+                    today = cancel_date.input_value()
+                    cancel_date.fill(tomorrow)
+                    save("Confirm cancellation")
+                    policy = page.get_by_role("listitem").filter(has_text="Fixture internet")
+                    expect(policy).to_contain_text("Cancellation scheduled for")
+                    open_form("Change cancellation date")
+                    expect(cancel_date).to_have_value(tomorrow)
+                    cancel_date.fill(today)
                     save("Confirm cancellation")
                     expect(page.get_by_role("listitem").filter(has_text="Fixture internet")).to_contain_text("cancelled")
                     self.fits(page)

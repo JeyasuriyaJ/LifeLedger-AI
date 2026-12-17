@@ -46,6 +46,18 @@ class FixtureServices(ExitStack):
     def start_worker(self):
         self.worker = subprocess.Popen(self.command, **self.options)
         self.callback(self.stop_worker)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if self.worker.poll() is not None:
+                raise RuntimeError(f"Restarted worker exited with {self.worker.returncode}")
+            try:
+                urllib.request.urlopen(self.options["env"]["AI_SERVICE_URL"], timeout=1).close()
+                return
+            except urllib.error.HTTPError:
+                return  # The root may be unmapped, but the HTTP server is listening.
+            except OSError:
+                time.sleep(.1)
+        raise RuntimeError("Restarted worker did not listen within 15 seconds")
 
 
 def set_fixture_original(upload_url, content):

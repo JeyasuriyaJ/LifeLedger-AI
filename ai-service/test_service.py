@@ -140,6 +140,28 @@ class EvidenceTests(unittest.TestCase):
                 for source in sources:
                     self.assertEqual(source["text"] in result["answer"], source["id"] in expected)
 
+    def test_household_deadlines_and_balances(self):
+        sources = [
+            dict(type="warranty", id="w", label="Washer", text="Washer warranty start 2026-01-01 end 2027-01-01"),
+            dict(type="warranty", id="d", label="Dryer", text="Dryer warranty start 2026-01-01 end"),
+            dict(type="document", id="t", label="TV", text="TV warranty expires 2027-09-01"),
+            dict(type="obligation", id="e", label="Electricity", text="Electricity due 2026-12-25 outstanding balance INR 3000"),
+            dict(type="obligation", id="g", label="Gas", text="Gas due 2026-12-24 outstanding balance INR 900"),
+        ]
+        for question, expected in [
+            ("When does my washing machine warranty expire?", ["w"]),
+            ("What is my washer warranty expiry date?", ["w"]),
+            ("When does my dryer warranty expire?", []),
+            ("When does my television warranty end?", ["t"]),
+            ("How much is left to be paid on my electricity bill?", ["e"]),
+            ("How much is yet to pay for gas?", ["g"]),
+            ("How much is remaining to pay for water?", []),
+        ]:
+            with self.subTest(question=question):
+                response=self.client.post("/internal/answer",headers=self.headers,
+                    json=dict(self.payload,question=question,sources=sources)).json()
+                self.assertEqual([item["id"] for item in response["citations"]],expected)
+
     def test_same_language_and_mixed_script_citations(self):
         sources = [
             {"type":"document","id":"ta","label":"காப்பீடு","text":"Willow காப்பீடு எண் TN-427"},

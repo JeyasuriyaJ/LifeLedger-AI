@@ -36,6 +36,7 @@ class Records {
         for(String key:c.fields)out.put(key,decode(rs,column(key)));
         for(String key:List.of("id","createdAt","updatedAt","archivedAt"))out.put(key,decode(rs,column(key)));
         if(c==OBLIGATIONS)out.put("sourceId",rs.getObject(rs.getString("source_type")+"_id"));
+        if(c==SUBSCRIPTIONS)out.put("cancelOn",decode(rs,"cancel_on"));
         return out;
     }
     void paymentTargets(UUID user,List<Map<String,Object>> rows){

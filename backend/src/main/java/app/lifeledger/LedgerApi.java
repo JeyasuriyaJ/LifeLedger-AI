@@ -40,12 +40,12 @@ class LedgerApi {
     @PostMapping("/payments") ResponseEntity<?> payment(@RequestHeader("Idempotency-Key") String key,@RequestBody ObjectNode body){return created("payments",payments.create(owner(),key,body));}
     @PostMapping("/{resource}/{id}/archive") @Transactional Object archive(@PathVariable String resource,@PathVariable UUID id){
         Catalog c=resource(resource);if(!Set.of(BILLS,EXPENSES,INCOME,BUDGETS,ASSETS,INSURANCE,LOANS,DOCUMENTS).contains(c))throw missing();
-        records.get(c,owner(),id,true);
-        db.update("update "+c.table+" set archived_at=coalesce(archived_at,now()),updated_at=now() where id=? and owner_user_id=?",id,owner());
+        if(records.get(c,owner(),id,true).get("archivedAt")!=null)return detail(resource,id);
+        db.update("update "+c.table+" set archived_at=now(),updated_at=now() where id=? and owner_user_id=?",id,owner());
         audit.record(owner(),"archive",c.table,id);return detail(resource,id);
     }
     @PostMapping("/obligations/{id}/cancel") @Transactional Object cancelObligation(@PathVariable UUID id,@RequestBody(required=false) Reason body){
-        records.get(OBLIGATIONS,owner(),id,true);
+        if("cancelled".equals(records.get(OBLIGATIONS,owner(),id,true).get("status")))return detail("obligations",id);
         if(records.paid(owner(),"obligationId",id).signum()>0)throw conflict("OBLIGATION_HAS_PAYMENTS","This obligation has payments.");
         db.update("update obligations set status='cancelled',updated_at=now() where id=? and owner_user_id=?",id,owner());
         audit.record(owner(),"cancel","obligations",id);return detail("obligations",id);
@@ -55,8 +55,13 @@ class LedgerApi {
     @PostMapping("/subscriptions/{id}/cancel") @Transactional Object cancelSubscription(@PathVariable UUID id,@RequestBody(required=false) Cancellation input){
         records.get(SUBSCRIPTIONS,owner(),id,true);LocalDate now=LocalDate.now(records.zone(owner()));
         LocalDate date=input==null||input.effectiveDate()==null?now:input.effectiveDate();
-        db.update("update subscriptions set cancel_on=?,status=case when ? then 'cancelled' else status end where owner_user_id=? and id=?",date,!date.isAfter(now),owner(),id);
-        audit.record(owner(),"cancel","subscriptions",id);return detail("subscriptions",id);
+        boolean immediate=!date.isAfter(now);
+        int changed=db.update("""
+            update subscriptions set cancel_on=?,status=case when ? then 'cancelled' else status end,updated_at=now()
+            where owner_user_id=? and id=? and (cancel_on is distinct from ? or (? and status<>'cancelled'))
+            """,date,immediate,owner(),id,date,immediate);
+        if(changed>0)audit.record(owner(),"cancel","subscriptions",id);
+        return detail("subscriptions",id);
     }
     @DeleteMapping("/{resource}/{id}") @Transactional @ResponseStatus(HttpStatus.NO_CONTENT) void remove(@PathVariable String resource,@PathVariable UUID id){
         Catalog c=resource(resource);if(c!=CATEGORIES&&c!=METHODS)throw missing();

@@ -60,6 +60,10 @@ Financial information is scattered across bank apps, merchant portals, insurer a
 - **AI financial assistant** with conversation history, owner-scoped retrieval, and citations when supporting records are available. Any proposed financial change requires explicit user confirmation.
 - **Reminders and notifications** delivered in-app and by email when configured. Audit logging and soft archiving preserve relevant history.
 
+For a policy billed every 45 days, open **Insurance → New policy**, select **Custom (days)** under **Premium frequency**, and enter **45**. Enter the amount, currency and next premium date before saving. The editor accepts whole intervals from 1 to 1,000 days. Older servers omit the custom option until updated.
+
+For a subscription that ends later, choose **Cancel subscription** and select the effective date. On updated servers the list shows the scheduled date and lets you change it before cancellation. The overview shows a renewal only when it comes before cancellation. Existing obligations and payment history are preserved.
+
 ### Future scope
 
 Potential enhancements include multi-user household collaboration with invitations and shared records, bank and card integrations, transaction auto-categorization, merchant matching, native mobile apps, push notifications, currency conversion, net-worth and investment tracking, recurring transaction detection, advanced document redaction, and user-confirmed automated actions. Household bills are part of the individual-account MVP. Household collaboration is future scope.
@@ -245,7 +249,13 @@ The launcher creates a temporary PostgreSQL cluster on loopback, generates fixtu
 - To exercise password reset and reminder email locally, use the same disposable PostgreSQL and Java settings as the HTTP suite. In a Python virtual environment install `aiosmtpd==1.4.6`, set `TEST_WITH_MAIL=1`, leave `TEST_WITH_DOCUMENTS` unset, and run `python scripts/mail_acceptance.py`. The catcher binds to loopback port 18189 and accepts only test traffic. The isolated test process disables STARTTLS for this catcher. The regular API still requires STARTTLS for configured SMTP.
 - In the worker environment, install `httpx==0.28.1` for the test client, then run `python -m unittest -v test_service` from `ai-service/`.
 
-Deployment packaging, staging verification, and the complete browser experience remain pending. See [the checkpoint](PROJECT_STATUS.md) before resuming development or planning deployment.
+The local acceptance launcher isolates historical migration and restore tests from current-schema tests. The following PowerShell command checks HTTP behavior and account isolation with the local document fixture after the prerequisites above are installed.
+
+```powershell
+python scripts/run_acceptance.py --pg-bin "C:/Program Files/PostgreSQL/17/bin" --documents acceptance.LedgerWorkflows security_acceptance.SecurityControls
+```
+
+See [the checkpoint](PROJECT_STATUS.md) for browser, local AI, mail and recovery test results.
 
 ## API documentation reference
 

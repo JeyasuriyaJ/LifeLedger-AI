@@ -3,6 +3,7 @@ import base64
 import datetime as dt
 import hashlib
 import hmac
+import http.client
 import http.cookiejar
 import json
 import os
@@ -75,7 +76,9 @@ class ApiFixture(unittest.TestCase):
             try:
                 request("GET", "/health")
                 return
-            except (OSError, AssertionError):
+            except (OSError, AssertionError, http.client.BadStatusLine):
+                # Windows may echo the probe while the ephemeral port is
+                # unbound. Retry only this read-only startup check.
                 time.sleep(0.25)
         raise RuntimeError("Server did not start")
 
@@ -367,6 +370,82 @@ class LedgerWorkflows(ApiFixture):
         request("PATCH",path,dict(premiumSchedule=None),token)
         self.assertEqual([r["id"] for r in request("GET",query,token=token)["data"]],[r["id"] for r in obligations])
 
+    def test_archive_visibility_and_ownership(self):
+        _, owner = self.account()
+        _, outsider = self.account()
+        day = dt.date.today().isoformat()
+        cases = {
+            "income": dict(amount="25",currency="INR",incomeDate=day,source="Contract"),
+            "assets": dict(name="Washer",category="Appliance"),
+            "insurance-policies": dict(insurer="Fixture",category="Home",status="active",startDate=day),
+            "budgets": dict(periodStart="2027-01-01",periodEnd="2027-02-01",amount="90",currency="INR"),
+            "loans": dict(lender="Fixture",principal="100",currency="INR",startDate=day,paymentFrequency="monthly"),
+        }
+        for resource, body in cases.items():
+            with self.subTest(resource=resource):
+                path = "/" + resource
+                record = request("POST", path, body, owner, expected=201)["data"]["id"]
+                detail = path + "/" + record
+                archive = detail + "/archive"
+                request("POST", archive, token=outsider, expected=404)
+                self.assertIsNone(request("GET", detail, token=owner)["data"]["archivedAt"])
+                archived = request("POST", archive, token=owner)["data"]
+                self.assertTrue(archived["archivedAt"])
+                self.assertEqual(request("POST", archive, token=owner)["data"], archived)
+                for token, query, visible in [(owner,"",False),(owner,"?archived=false",False),
+                                               (owner,"?archived=true",True),(outsider,"?archived=true",False)]:
+                    rows = request("GET", path + query, token=token)["data"]
+                    self.assertEqual(record in [row["id"] for row in rows], visible)
+
+    @unittest.skipUnless(os.getenv("TEST_DISPOSABLE_CLUSTER")=="1","requires disposable audit database")
+    def test_concurrent_lifecycle_retries(self):
+        _, token = self.account()
+        _, other = self.account()
+        today = dt.date.today().isoformat()
+        asset = request("POST","/assets",dict(name="Printer",category="Office"),token,expected=201)["data"]
+        request("POST","/bills",dict(provider="Power",amount="12",currency="INR",nextDueDate=today),token,expected=201)
+        for _ in range(60):
+            dues = request("GET","/obligations",token=token)["data"]
+            if dues:
+                break
+            time.sleep(.25)
+        self.assertEqual(len(dues),1)
+        subscription = request("POST","/subscriptions",dict(provider="Music",billingCycle="monthly",
+            amount="15",currency="INR",nextRenewalDate=today),token,expected=201)["data"]
+        for resource, row, action in [("assets",asset,"archive"), ("obligations",dues[0],"cancel"),
+                                      ("subscriptions",subscription,"cancel")]:
+            with self.subTest(resource=resource):
+                path=f"/{resource}/{row['id']}/{action}"
+                request("POST",path,{},other,expected=404)
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    results=list(pool.map(lambda _: request("POST",path,{},token)["data"],range(3)))
+                self.assertEqual(results,[results[0]]*3)
+                if action=="cancel":
+                    self.assertEqual(results[0]["status"],"cancelled")
+                query=f"select count(*) from audit_logs where entity_id='{uuid.UUID(row['id'])}' and action='{action}'"
+                self.assertEqual(subprocess.check_output(["psql","-XAt","-v","ON_ERROR_STOP=1","-c",query],text=True).strip(),"1")
+
+    def test_scheduled_cancellation_replay(self):
+        _, token = self.account()
+        today = dt.datetime.now(dt.timezone.utc).date()
+        renewal = (today+dt.timedelta(days=45)).isoformat()
+        item = request("POST","/subscriptions",dict(provider="Books",billingCycle="monthly",
+            amount="55",currency="INR",nextRenewalDate=renewal),token,expected=201)["data"]
+        path="/subscriptions/"+item["id"]
+        self.assertIsNone(item["cancelOn"])
+        first = dict(effectiveDate=(today+dt.timedelta(days=7)).isoformat())
+        saved = request("POST",path+"/cancel",first,token)["data"]
+        self.assertEqual(saved["status"],"active")
+        self.assertEqual(saved["cancelOn"],first["effectiveDate"])
+        self.assertEqual(request("POST",path+"/cancel",first,token)["data"],saved)
+        self.assertEqual(request("GET","/subscriptions",token=token)["data"][0]["cancelOn"],first["effectiveDate"])
+        denied=request("PATCH",path,{"cancelOn":renewal},token,expected=400)
+        self.assertEqual(denied["error"]["code"],"MALFORMED_REQUEST")
+        self.assertEqual(request("GET",path,token=token)["data"]["cancelOn"],first["effectiveDate"])
+        cancelled=request("POST",path+"/cancel",{},token)["data"]
+        self.assertEqual(cancelled["status"],"cancelled")
+        self.assertLess(cancelled["cancelOn"],first["effectiveDate"])
+
     def test_final_field_combinations(self):
         _, token = self.account()
         def bad(method, path, body, field):
@@ -577,13 +656,18 @@ class LedgerWorkflows(ApiFixture):
             pass
 
         def wait_for(state, attempts):
-            deadline = time.monotonic() + 35
+            # Allow for dispatch overhead in addition to each 10s retry delay.
+            started = time.monotonic()
+            deadline = started + 25 + 15 * (attempts - 1)
+            timeline = []
             while time.monotonic() < deadline:
                 job = request("GET", path+"/processing-status", token=token)["data"]
+                if not timeline or timeline[-1][1] != job:
+                    timeline.append((round(time.monotonic()-started, 2), job))
                 if job and job["status"] == state and job["attempts"] == attempts:
                     return job
                 time.sleep(.25)
-            self.fail(f"Did not observe {state} after {attempts} attempts: {job}")
+            self.fail(f"Did not observe {state} after {attempts} attempts: {timeline}")
 
         self.local_services.stop_worker()
         try:
@@ -718,6 +802,19 @@ class LedgerWorkflows(ApiFixture):
         partial = request("GET", path, token=token)["data"]
         self.assertEqual(partial["status"], "partially_paid")
         self.assertEqual(Decimal(partial["outstandingAmount"]), 3000)
+        if os.getenv("TEST_WITH_DOCUMENTS") == "1":
+            conversation = request("POST", "/ai/conversations", {}, token, expected=201)["data"]["id"]
+            chat = f"/ai/conversations/{conversation}/messages"
+            reply = request("POST", chat, {"content":"How much is left to be paid on my electricity bill?"}, token)["data"]
+            self.assertIn("INR 3000", reply["answer"])
+            self.assertEqual([(c["type"], c["id"]) for c in reply["citations"]], [("obligation", obligation["id"])])
+            washer = request("POST", "/assets", {"name":"Washing machine","category":"Appliance"}, token, expected=201)["data"]
+            warranty = request("POST", "/assets/"+washer["id"]+"/warranties", {
+                "provider":"Willow","startDate":"2026-01-31","endDate":"2028-01-31"
+            }, token, expected=201)["data"]
+            reply = request("POST", chat, {"content":"When does my washer warranty expire?"}, token)["data"]
+            self.assertIn("2028-01-31", reply["answer"])
+            self.assertEqual([(c["type"], c["id"]) for c in reply["citations"]], [("warranty", warranty["id"])])
         expected_target={"type":"obligation","id":obligation["id"],"label":"Electricity"}
         for payment_row in [partial["payments"][0],replay,request("GET","/payments/"+ids[0],token=token)["data"],
                             request("GET","/payments?obligationId="+obligation["id"],token=token)["data"][0]]:

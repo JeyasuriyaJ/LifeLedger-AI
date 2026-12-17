@@ -51,7 +51,7 @@ class Accounts {
     }
     String password(String value){if(value==null||value.length()<12||value.length()>128)throw invalid("Use a password of 12 to 128 characters.");return value;}
     String name(String value){if(value==null||value.isBlank()||value.length()>100)throw invalid("Enter a display name of up to 100 characters.");return value.strip();}
-    Map<String,Object> profile(UUID id){return db.queryForMap("select id,email,display_name as \"displayName\",timezone,status,created_at as \"createdAt\",updated_at as \"updatedAt\" from users where id=?",id);}
+    Map<String,Object> profile(UUID id){var profile=db.queryForMap("select id,email,display_name as \"displayName\",timezone,status,created_at as \"createdAt\",updated_at as \"updatedAt\" from users where id=?",id);profile.put("supportsCustomPremiumDays",true);return profile;}
     @PostMapping("/auth/register") @Transactional
     ResponseEntity<?> register(@RequestBody Register r){
         UUID id=db.queryForObject("insert into users(email,display_name,password_hash) values(?,?,?) returning id",UUID.class,email(r.email()),name(r.displayName()),passwords.encode(password(r.password())));

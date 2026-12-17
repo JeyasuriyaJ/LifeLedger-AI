@@ -43,6 +43,22 @@ test('bill suggestions distinguish amount due from the statement total',()=>{
   })
 })
 
+test('wrapped totals distinguish the payable balance from a purchase total',()=>{
+  for(const label of ['Total amount due','Net amount payable','Net payable','Amount payable']){
+    const bill=draft('bills','Invoice value: INR 500\n'+label+':\n₹300.00')
+    assert.equal(bill.amount,'300.00')
+    assert.equal(bill.currency,'INR')
+  }
+  assert.equal(draft('bills','Net payable:\nINR 25\nAmount due: INR 50').amount,'')
+  assert.equal(draft('bills','Amount due:\n0\nAmount payable: INR 50').amount,'')
+  assert.equal(draft('bills','Amount due:\nAccount: 423').amount,'')
+  for(const label of ['Invoice value','Grand total','Total including tax','Total incl. tax']){
+    const text='Vendor: Willow\nItem\nQty\nTotal\nSoap\n2\n80\nOil\n1\n20\n'+label+'\nINR 100'
+    assert.deepEqual(invoicePurchases(text,'id','sample.pdf').map(item=>item.values.amount),['80','20'])
+    assert.deepEqual(invoicePurchases(text.replace('INR 100','INR 101'),'id','sample.pdf'),[])
+  }
+})
+
 test('drafts leave conflicts and ambiguous dates empty',()=>{
   const values=draft('bills','Due date: 04/05/2026\nAmount due: INR 300\nBalance due: INR 500')
   assert.equal(values.nextDueDate,'')
@@ -66,6 +82,17 @@ test('vendor receipts work with stacked PDF cells, tabular exports and ambiguous
   const text=invoice(rows.join('\n'))
   for(const changed of [text.replace('2\n150','150'),text.replace('300.00','USD 300'),text.replace('750.50','750.51'),
                          text.replace('Mouse','Mouse\ncontinued'),text+'\nVendor: Other shop']){
+    assert.deepEqual(parse(changed),[])
+  }
+})
+
+test('explicit wrapped descriptions and free shipping retain item prices',()=>{
+  const invoice=['Vendor: Sample','Item | Qty | Amount','Cotton towel | 2 | 80',
+    'Blue edition | |','Soap | 1 | 20','Shipping: INR 0.00','Coupon: -0','Grand total: INR 100'].join('\n')
+  const parse=text=>invoicePurchases(text,'fixture','receipt.pdf')
+  assert.deepEqual(parse(invoice).map(({values:v})=>[v.description,v.amount]),[['Cotton towel Blue edition × 2','80'],['Soap','20']])
+  for(const changed of [invoice.replace('INR 0.00','USD 0'),invoice.replace('Blue edition | |','Blue edition | 1 |'),
+    invoice.replace('INR 100','INR 0'),invoice.replace('1 | 20','1 | 0').replace('INR 100','INR 80')]){
     assert.deepEqual(parse(changed),[])
   }
 })

@@ -28,6 +28,7 @@ npm-debug.log*
 Thumbs.db
 
 # Temporary files
+/backups/
 tmp/
 temp/
 target/

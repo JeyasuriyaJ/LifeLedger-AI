@@ -17,6 +17,25 @@ def main():
     parser.add_argument("--documents", action="store_true", help="enable the private worker and local object store")
     parser.add_argument("tests", nargs="*", default=["acceptance.LedgerWorkflows"])
     args = parser.parse_args()
+    # Migration tests need their own historical schema. Restore drills also
+    # replace their disposable database, so never mix them with ledger tests.
+    groups = {}
+    for test in args.tests:
+        module = test.partition(".")[0]
+        group = module if module in {"migration_acceptance", "recovery_acceptance"} else "current"
+        groups.setdefault(group, []).append(test)
+    if len(groups) > 1:
+        failed = False
+        for group, tests in groups.items():
+            print(f"Starting isolated {group} database", flush=True)
+            cmd = [sys.executable, str(Path(__file__).resolve())]
+            if args.pg_bin:
+                cmd.extend(["--pg-bin", str(args.pg_bin)])
+            if args.documents and group != "migration_acceptance":
+                cmd.append("--documents")
+            if subprocess.run(cmd + tests).returncode:
+                failed = True
+        return int(failed)
     scripts = Path(__file__).resolve().parent
     initdb = str(args.pg_bin / "initdb") if args.pg_bin else shutil.which("initdb")
     if not initdb:

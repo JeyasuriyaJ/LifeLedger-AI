@@ -158,6 +158,9 @@ def ledger_terms(value):
 
 def question_terms(value):
     value = unicodedata.normalize("NFKC", value).casefold()
+    value = re.sub(r"\b(?:yet to pay|remaining to pay|left to be paid|still to pay|amount outstanding)\b", "balance", value)
+    if "warranty" in value:
+        value = re.sub(r"\b(?:expiry date|expiration date|expires?|expiry|end date|ends?)\b", "warrantyexpiry", value)
     value = re.sub(r"\b(?:still\s+owe|owe|left\s+to\s+pay|remaining\s+balance)\b", "balance", value)
     value = re.sub(r"\bdue\s+date\b", "due", value)
     return ledger_terms(value)
@@ -173,6 +176,13 @@ def matching_excerpt(source, query):
     for start in range(0, max(1, len(source.text)), 480):
         passage = source.text[start:start + 640]
         body_terms = ledger_terms(passage)
+        if "warrantyexpiry" in query:
+            if source.type == "warranty":
+                has_expiry = re.search(r"\bend \d{4}-\d{2}-\d{2}\s*$", passage)
+            else:
+                has_expiry = re.search(r"\b(?:expires?|expiry|expiration|end date)\b", passage, re.I)
+            if has_expiry:
+                body_terms.add("warrantyexpiry")
         coverage = len(query & (label_terms | body_terms))
         score = (coverage, len(query & body_terms))
         if score > best_score:

@@ -46,14 +46,14 @@ export function possibleDates(value:string){
 
 const currencies=new Set(Intl.supportedValuesOf('currency'))
 
-function total(value:string):{amount:string,currency:string}|undefined{
+function total(value:string,allowZero=false):{amount:string,currency:string}|undefined{
   const code=String.raw`(?:[A-Z]{3}|₹|Rs\.?|US\$|€|£)`
   const found=value.match(new RegExp('^(?:('+code+')\\s*)?([\\d,.]+)(?:\\s*('+code+'))?$','i'))
   if(!found)return
   const [,prefix,amount,suffix]=found
   const normalized=amount.replaceAll(',','')
   if(!/^(?:\d{1,16}|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,4})?$/.test(amount)||
-    !/^\d{1,16}(?:\.\d{1,4})?$/.test(normalized)||!/[1-9]/.test(normalized))return
+    !/^\d{1,16}(?:\.\d{1,4})?$/.test(normalized)||(!allowZero&&!/[1-9]/.test(normalized)))return
   const symbols:Record<string,string>={'₹':'INR','RS':'INR','RS.':'INR','US$':'USD','€':'EUR','£':'GBP'}
   const candidates=[prefix,suffix].filter(Boolean).map(mark=>symbols[mark.toUpperCase()]??mark.toUpperCase())
   const currency=unique(candidates)
@@ -61,12 +61,28 @@ function total(value:string):{amount:string,currency:string}|undefined{
   return {amount:normalized,currency}
 }
 
+const billTotal=/^(?:(?:total |net )?amount (?:due|payable)|total due|balance due|net payable)\s*[: ]\s*(.+)$/i
+const receiptTotal=/^(?:grand total|invoice total|invoice value|order total|amount paid|total(?: paid| amount| including tax| incl\. tax)?)\s*[: ]\s*(.+)$/i
+
+function joinTotalLines(lines:string[]){
+  const output:string[]=[]
+  for(let i=0;i<lines.length;i++){
+    const label=lines[i].replace(/\s*:$/,'')
+    // A bare "Total" can be a column heading in a vertical table.
+    if(/^((?:total |net )?amount (?:due|payable)|total due|balance due|net payable|grand total|invoice total|invoice value|order total|amount paid|total paid|total amount|total including tax|total incl\. tax)$/i.test(label)
+      &&total(lines[i+1]??'',true)){
+      output.push(label+': '+lines[++i])
+    }else output.push(lines[i])
+  }
+  return output
+}
+
 export function buildDocumentDraft(section:DraftSection,documentId:string,fileName:string,evidence:unknown):DocumentDraft{
   const text=evidence&&typeof evidence==='object'&&'text' in evidence&&typeof evidence.text==='string'?evidence.text:''
   const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
   const bill=section==='bills'
-  const totals=fields(lines,bill?/^(?:amount due|total due|balance due)\s*[: ]\s*(.+)$/i:/^(?:grand total|invoice total|order total|amount paid|total(?: paid| amount)?)\s*[: ]\s*(.+)$/i)
-  const parsed=totals.map(total)
+  const totals=fields(joinTotalLines(lines),bill?billTotal:receiptTotal)
+  const parsed=totals.map(value=>total(value))
   const amount=parsed.every(Boolean)?unique(parsed.map(value=>value?.amount??'')):''
   const stated=fields(lines,/^currency\s*:\s*([a-z]{3})$/i).map(code=>code.toUpperCase())
   const currencyCandidates=[...parsed.map(value=>value?.currency??'').filter(Boolean),...stated]
@@ -104,7 +120,7 @@ function normalizeReceiptRows(lines:string[]){
     if(!/^(line total|item total|total price|amount|total)$/i.test(lines[i+width-1]??''))return []
     result.push(lines.slice(i,i+width).join(' | '))
     i+=width
-    while(i<lines.length&&!adjustmentLine.test(lines[i])&&!/^(grand total|invoice total|order total|total amount|total)[: ]/i.test(lines[i])){
+    while(i<lines.length&&!adjustmentLine.test(lines[i])&&!receiptTotal.test(lines[i])){
       const cells=lines.slice(i,i+width)
       if(cells.length!==width||cells.some(cell=>cell.includes('|')))return []
       result.push(cells.join(' | '))
@@ -123,15 +139,17 @@ function tablePurchases(lines:string[],documentId:string,fileName:string):Invoic
   const adjustments:{label:string,amount:string}[]=[]
   let subtotal:bigint|undefined
   let columnCount=0,descriptionColumn=-1,totalColumn=-1,quantityColumn=-1
-  for(const line of normalizeReceiptRows(lines)){
+  let previous:InvoiceEntry|undefined
+  for(const line of normalizeReceiptRows(joinTotalLines(lines))){
     const adjustment=line.match(adjustmentLine)
     if(adjustment){
       if(!entries.length)return []
       totalColumn=-1
       const [,label,raw]=adjustment
       const discount=/^(discount|coupon)$/i.test(label)
-      const value=total(discount?raw.replace(/^[-−]\s*/,''):raw)
+      const value=total(discount?raw.replace(/^[-−]\s*/,''):raw,true)
       if(!value||value.currency&&value.currency!==currency)return []
+      if(amountUnits(value.amount)===0n&&!/^subtotal$/i.test(label))continue
       if(/^subtotal$/i.test(label)){
         if(subtotal!==undefined)return []
         subtotal=amountUnits(value.amount)
@@ -143,6 +161,7 @@ function tablePurchases(lines:string[],documentId:string,fileName:string):Invoic
     const cells=line.split(/\s*\|\s*|\t+| {2,}/).map(value=>value.trim())
     const descriptionHeader=cells.findIndex(value=>/^(description|item|product)( name| description)?$/i.test(value))
     if(descriptionHeader>=0){
+      previous=undefined
       if(adjustments.length||subtotal!==undefined)return []
       descriptionColumn=descriptionHeader
       const totals=cells.map((value,i)=>/^(line total|item total|total price|total|amount)$/i.test(value)?i:-1).filter(i=>i>=0)
@@ -153,13 +172,21 @@ function tablePurchases(lines:string[],documentId:string,fileName:string):Invoic
       continue
     }
     if(totalColumn<0)continue
-    if(/^(grand total|invoice total|order total|total amount|total|amount paid)[: ]/i.test(line)){totalColumn=-1;continue}
+    if(receiptTotal.test(line)){totalColumn=-1;continue}
     if(cells.length!==columnCount)return []
     const description=cells[descriptionColumn]
+    // Only join an explicit description-only continuation in a pipe table.
+    if(previous&&line.includes('|')&&description&&cells.every((cell,i)=>i===descriptionColumn||!cell)){
+      const joined=previous.values.description.replace(/( × \d+)?$/,(_:string,qty:string)=>' '+description+(qty??''))
+      if(joined.length>150)return []
+      previous.values.description=joined
+      continue
+    }
     const price=total(cells[totalColumn])
     const quantity=quantityColumn<0?'1':cells[quantityColumn]
     if(!price||price.currency&&price.currency!==currency||!description||!/^\d+$/.test(quantity)||BigInt(quantity)<1n)return []
     entries.push({...receipt,values:{...receipt.values,amount:price.amount,description:quantity==='1'?description:description+' × '+quantity}})
+    previous=entries[entries.length-1]
   }
   const sum=entries.reduce((acc,entry)=>acc+amountUnits(entry.values.amount),0n)
   if(subtotal!==undefined&&subtotal!==sum)return []

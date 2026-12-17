@@ -2,11 +2,22 @@
 
 For installation and the first demo, follow the [Windows startup guide](README.md#start-lifeledger-on-windows). Checked items below record completed verification.
 
-Last checkpoint 2026-12-15. See [project status](PROJECT_STATUS.md) for evidence and the verification environment.
+Last checkpoint 2026-12-17. See [project status](PROJECT_STATUS.md) for evidence and the verification environment.
 
-## Next regression to resolve
+## Local regression checks
 
-- [ ] Diagnose and rerun `acceptance.LedgerWorkflows.test_worker_outage_recovers`. Check the worker restart and retry timeline, then repeat the full HTTP and security suite. The latest run passed 23 of 24.
+- [x] Verify scheduled cancellation dates and editing at three screen widths. Final HTTP/security run passed 27/27. The interrupted invoice test passed on rerun.
+
+- [x] Verify a five-invoice PDF yields the correct source for a printed warranty and no citation for an unknown model at three browser widths.
+- [x] Check payment balance and warranty expiry answers through HTTP. Reject unsupported warranty dates on records without an end date.
+- [x] Isolate historical schema checks from current-schema mail checks. Repeat the encrypted local restore.
+- [x] Verify a single audit entry for concurrent archive and cancellation retries. Check future subscription cancellation replay and field ownership.
+- [x] Review split-line invoice values and utility amounts payable. Check that a statement value of INR 5,000 does not override a payable balance of INR 3,000.
+
+- [x] Check archive ownership, timestamp stability and list visibility for five ledger resources.
+- [x] Verify wrapped pipe-table descriptions and zero-price delivery using synthetic invoice tests and a browser PDF workflow.
+
+- [x] Worker outage passed alone and in the 24-test HTTP/security run. Added restart readiness and retry diagnostics. The earlier timeout did not reproduce.
 
 ## Verified baseline
 
@@ -47,7 +58,8 @@ Last checkpoint 2026-12-15. See [project status](PROJECT_STATUS.md) for evidence
 - [ ] Measure ranking order and retrieval quality on representative, permissioned household documents beyond the synthetic fixtures.
 - [x] Verify changed fields, rejected writes and identical updates for 12 catalog resources. Exercise loan rate precision, insurance coverage, tags, invalid dates, missing statuses and incomplete amount/currency pairs.
 - [x] Check invalid catalog filters and calendar schedule fields. Rehearse custom day-based insurance premiums and preservation of generated history in an isolated API.
-- [ ] Expose day-based insurance schedules in the editor with the upgraded API. Extend negative contract checks to remaining lifecycle transitions.
+- [x] Verify custom premium intervals on an isolated upgraded API at three browser widths.
+- [ ] Extend negative contract checks to remaining lifecycle transitions.
 
 - [x] Verify payment target labels through create/replay, list, detail and obligation history.
 - [x] Verify expense tags, location and editing multiple linked documents in Chrome at three widths.
@@ -100,7 +112,7 @@ Last checkpoint 2026-12-15. See [project status](PROJECT_STATUS.md) for evidence
 - [x] Return a matching excerpt from within reviewed document evidence and verify a warranty reference beyond the first 640 characters through the API.
 - [x] Index the full reviewed text in owner-scoped passages. Verify a reference beyond character 4,000, correction, rejection, archive exclusion, historical citations and reloaded passage text. Physical page coordinates and vector retrieval remain open.
 - [x] Rehearse V7 to V9 with historical confirmed/rejected extractions and legacy citations on a disposable PostgreSQL database.
-- [ ] Obtain explicit approval before restarting the running Compose services and migrating the persistent local database from V7 to V9.
+- [x] User approved local backup and V9 upgrade. Restored copy already contained V9. Rebuilt app, verified live counts, checksums, sign-in and session recovery.
 
 - [x] Rehearse encrypted ledger and completed-document backup on synthetic data. Restore into fresh destinations, sign in again, verify a partial payment and source bytes, and retrieve a citation. Automated off-machine backups, production cutover and recovery objectives remain open.
 

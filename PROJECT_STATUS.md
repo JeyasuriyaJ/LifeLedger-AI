@@ -1,5 +1,19 @@
 # LifeLedger AI checkpoint
 
+## Local workflows (2026-12-17)
+
+The updated local Docker app is running at http://localhost:5173. User approval covered a backup followed by a local V9 upgrade. Inspection of the restored PostgreSQL copy showed V9 was already installed. No schema migration was needed. The API, web and worker images were rebuilt. The startup probe identified Ollama. Headless Chrome verified the saved demo account, session reload, custom insurance controls and opening a document. The demo API returned 11 documents.
+
+The encrypted cold backup is in the ignored local folder `backups/pre-v9-20261217`. The folder name reflects the original plan. It contains V9, the RustFS volume, settings and verification instructions. Windows DPAPI requires the same user profile. The RAM-only PostgreSQL recovery script passed. Database totals before and after the rebuild matched across 25 users, 39 documents, 90 expenses, 12 payments, 9 assets, 15 bills and 36 extractions. All 36 completed originals matched their stored checksums.
+
+Java 21 Maven verification and production frontend build passed. Frontend 32/32, Python worker 11/11, isolated HTTP and security 27/27. Worker recovery passed alone and repeatedly in the complete suite. Restart readiness and timeline diagnostics were added. The initial intermittent failure did not reproduce.
+
+All 22 browser cases passed with OCR before additional assertions. A later full run spanning a multi-hour clock gap passed 21/22. Adjusted invoice preview timed out at two widths. A clean rerun passed that case at all three widths plus the revised subscription lifecycle and overview. The five-invoice example yielded a cited one-year warranty and no match for a nonexistent model. A split-line utility draft used the 3,000 INR balance rather than the 5,000 INR statement value. Wrapped item descriptions and zero delivery charges have synthetic regression coverage.
+
+The live test API cited the 3,000 INR outstanding after a partial payment and a warranty end date. Local Ollama and local evidence each returned all 13 expected citations over 16 synthetic cases. Related search passed 7/7. The local mail catcher passed three tests. Automatic test database isolation resolved a collision between mail and historical schema checks. Combined mail and migration verification and the separate encrypted synthetic restore passed.
+
+Custom insurance day intervals, scheduled subscription cancellation visibility and changes, single audit events for concurrent cancellation or archive retries, and five-resource archive isolation passed. Remaining financial rules and external integrations are listed in TODO.md.
+
 ## Batch review and related records (2026-12-15)
 
 Final API run on disposable services: 23 of 24 HTTP and security checks passed. The worker outage recovery check failed with a queued job reporting SERVICE_UNAVAILABLE and a retry time. Recovery on the expected attempt remains unverified. Investigate fixture startup timing and job progression before declaring recovery reliable. The test database shut down.

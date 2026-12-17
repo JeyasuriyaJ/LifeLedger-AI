@@ -230,7 +230,9 @@ function OverviewCommitments({revision,timezone}:{revision:number,timezone:strin
     {current?.error?<p className="notice" role="alert">{current.error}</p>:!current?<p role="status">Loading commitments and reminders…</p>:<>
       {current.commitments.length?<ul className="records">{current.commitments.map(item=><li key={item.kind+':'+item.id}>
         <div><strong>{item.provider??item.lender}</strong><small>{item.kind} · {item.billingCycle??item.paymentFrequency}</small></div>
-        <div>{item.kind==='Subscription'?<>{item.currentPrice&&money(item.currentPrice.amount,item.currentPrice.currency)}<small>Renews {dateLabel(item.nextRenewalDate)}</small></>:
+        <div>{item.kind==='Subscription'?<>{item.currentPrice&&money(item.currentPrice.amount,item.currentPrice.currency)}
+          {(!item.cancelOn||item.nextRenewalDate<item.cancelOn)&&<small>Renews {dateLabel(item.nextRenewalDate)}</small>}
+          {item.cancelOn&&<small>Ends {dateLabel(item.cancelOn)}</small>}</>:
           <>{money(item.principal,item.currency)}<small>Original principal</small></>}</div>
       </li>)}</ul>:<p className="empty">No active subscriptions or loans.</p>}
       <section aria-labelledby="overview-reminders">
@@ -475,7 +477,11 @@ function Ledger({user,logout,onProfile}:{user:Row,logout:()=>void,onProfile:(pro
       const title=section==='notifications'?'Reminder notification':r.target?.label??r.label??r.provider??r.merchant??r.source??r.name??r.insurer??r.lender??r.sourceType?.replaceAll('_',' ')??singular[section]??'Payment'
       const date=r.dueDate??r.paymentDate??r.nextDueDate??r.expenseDate??r.incomeDate??r.periodStart??r.purchaseDate??r.nextRenewalDate??r.maintenanceDate??r.startDate
       const targetKey=archived?'':obligations&&(!['cancelled','paid'].includes(r.status)||pendingPayments.has('obligationId:'+r.id))?'obligationId':section==='expenses'&&r.status==='completed'?'expenseId':section==='maintenance'&&r.cost&&r.currency?'maintenanceId':''
-      return <li key={r.id} className={obligations?'due-row':''}><div><strong>{title}</strong>{date&&<div className="muted">{dateLabel(date)}</div>}</div>
+      return <li key={r.id} className={obligations?'due-row':''}><div><strong>{title}</strong>
+        {section==='subscriptions'&&r.cancelOn?<div className="muted">
+          {r.status!=='cancelled'&&r.nextRenewalDate<r.cancelOn&&<div>Renews {dateLabel(r.nextRenewalDate)}</div>}
+          {r.status==='cancelled'?'Cancelled on':'Cancellation scheduled for'} {dateLabel(r.cancelOn)}
+        </div>:date&&<div className="muted">{dateLabel(date)}</div>}</div>
       <div>{obligations?<><b>{money(r.outstandingAmount,r.currency)} outstanding</b><div className="muted">{money(r.paidAmount,r.currency)} paid of {money(r.amountDue,r.currency)}</div></>:r.amount&&<b>{money(r.amount,r.currency)}</b>}
       {!archived&&section==='budgets'&&<BudgetUtilization budget={r}/>}
       {r.status&&<small className="record-status" data-state={obligations&&!settled(r)&&date<today?'overdue':r.status}>
@@ -492,14 +498,14 @@ function Ledger({user,logout,onProfile}:{user:Row,logout:()=>void,onProfile:(pro
       </div>}
       {!archived&&reminderSources[section]&&<button className="secondary" onClick={()=>edit({section:'new-reminder',reminderSource:{sourceType:reminderSources[section],sourceId:r.id}})}>Schedule reminder</button>}
       {section==='subscriptions'&&r.currentPrice&&<div>{money(r.currentPrice.amount,r.currentPrice.currency)}<small>{r.billingCycle}</small></div>}
-      {section==='insurance-policies'&&r.premiumSchedule&&<div>{money(r.premiumSchedule.amount,r.premiumSchedule.currency)}<small>Next premium {dateLabel(r.premiumSchedule.nextDueDate)}</small></div>}
+      {section==='insurance-policies'&&r.premiumSchedule&&<div>{money(r.premiumSchedule.amount,r.premiumSchedule.currency)}<small>Next premium {dateLabel(r.premiumSchedule.nextDueDate)}{r.premiumSchedule.frequency==='custom'&&(' · Every '+r.premiumSchedule.interval+(r.premiumSchedule.interval===1?' day':' days'))}</small></div>}
       {section==='loans'&&<div>{money(r.principal,r.currency)}<small>Original principal</small></div>}
       {section==='maintenance'&&r.cost&&r.currency&&<div>{money(r.cost,r.currency)}</div>}
       {!archived&&forms[section]&&!r.system&&<button className="secondary" onClick={()=>edit({section,row:r})}>Edit {singular[section]}</button>}
       {!archived&&archiveableSections.has(section)&&<button className="secondary" onClick={()=>edit({section,row:r,action:'archive'})}>Archive {singular[section]}</button>}
       {r.active===false&&<small>Inactive</small>}
       <SourceDocuments ids={r.documentIds} open={openDocument}/>
-      {section==='subscriptions'&&r.status!=='cancelled'&&<button className="secondary" onClick={()=>edit({section:'subscription-cancel',row:r})}>Cancel subscription</button>}
+      {section==='subscriptions'&&r.status!=='cancelled'&&<button className="secondary" onClick={()=>edit({section:'subscription-cancel',row:r})}>{r.cancelOn?'Change cancellation date':'Cancel subscription'}</button>}
       {section==='assets'&&<div>{r.category}{r.location&&<small>{r.location}</small>}
         {r.purchaseAmount&&r.purchaseCurrency&&<small>{money(r.purchaseAmount,r.purchaseCurrency)}</small>}</div>}
       {targetKey&&<button className="secondary" onClick={()=>edit({section,target:r,targetKey})}>Record payment</button>}
